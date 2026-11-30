@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -369,29 +368,152 @@ fn read_stamp(path: &Path) -> Option<Stamp> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
-/// Binaries cargo recorded for `name` in `.crates2.json`.
-fn installed_bins(project: &Project, name: &str, version: &str) -> Vec<String> {
+/// The binaries `install` last put in `bin` for `name`, from its stamp.
+pub fn installed_bins(project: &Project, name: &str) -> Vec<String> {
+    read_stamp(&project.stamp_path(name)).map_or_else(Vec::new, |s| s.bins)
+}
+
+/// The file names the build of `name` may put in `bin`: the `bins` the tool names, or else
+/// every binary target of its package. Read with `cargo metadata --no-deps`, which resolves,
+/// compiles and runs nothing. Anything else the build writes stays in its private root.
+fn expected_bins(
+    name: &str,
+    tool: &Tool,
+    checkout: &source::Checkout,
+    cargo_args: &[String],
+) -> Result<Vec<String>> {
     #[derive(Deserialize)]
-    struct Crates2 {
-        installs: BTreeMap<String, Install>,
+    struct Metadata {
+        packages: Vec<Package>,
     }
     #[derive(Deserialize)]
-    struct Install {
-        bins: Vec<String>,
+    struct Package {
+        name: String,
+        manifest_path: PathBuf,
+        targets: Vec<Target>,
     }
-    let path = project.install_root().join(".crates2.json");
-    let Some(c2) = fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<Crates2>(&s).ok())
-    else {
-        return Vec::new();
-    };
-    let prefix = format!("{name} {version} ");
-    c2.installs
+    #[derive(Deserialize)]
+    struct Target {
+        name: String,
+        kind: Vec<String>,
+    }
+    let manifest = checkout.manifest_path();
+    let mut cmd = process::cargo();
+    cmd.args([
+        "metadata",
+        "--no-deps",
+        "--offline",
+        "--format-version",
+        "1",
+        "--manifest-path",
+    ])
+    .arg(&manifest);
+    let meta: Metadata =
+        serde_json::from_str(&process::output(&mut cmd).context("reading the tool's targets")?)?;
+    let manifest = manifest.canonicalize()?;
+    let pkg = meta
+        .packages
         .into_iter()
-        .filter(|(k, _)| k.starts_with(&prefix))
-        .flat_map(|(_, v)| v.bins)
-        .collect()
+        .find(|p| p.name == name && p.manifest_path.canonicalize().ok() == Some(manifest.clone()))
+        .with_context(|| format!("cargo metadata doesn't list the package {name}"))?;
+    let targets: Vec<String> = pkg
+        .targets
+        .into_iter()
+        .filter(|t| t.kind.iter().any(|k| k == "bin"))
+        .map(|t| t.name)
+        .collect();
+    let names = if tool.bins.is_empty() {
+        targets
+    } else {
+        if let Some(b) = tool.bins.iter().find(|b| !targets.contains(b)) {
+            bail!("{name} has no binary `{}`", shown_line(b));
+        }
+        tool.bins.clone()
+    };
+    // They become file names in `bin`.
+    if let Some(n) = names
+        .iter()
+        .find(|n| n.is_empty() || n.starts_with('.') || n.contains(['/', '\\']))
+    {
+        bail!("refusing the binary name `{}`", shown_line(n));
+    }
+    let target = cargo_args
+        .iter()
+        .position(|a| a == "--target")
+        .and_then(|i| cargo_args.get(i + 1))
+        .map(String::as_str);
+    let suffix = exe_suffix(target);
+    Ok(names.into_iter().map(|n| format!("{n}{suffix}")).collect())
+}
+
+/// What cargo appends to a binary's name when building for `target` (the host when `None`).
+fn exe_suffix(target: Option<&str>) -> &'static str {
+    match target {
+        None => std::env::consts::EXE_SUFFIX,
+        Some(t) if t.contains("windows") => ".exe",
+        Some(t) if t.starts_with("wasm") => ".wasm",
+        Some(_) => "",
+    }
+}
+
+/// Copy the binaries in `names` from the build's private `from` into `to`, each through a
+/// temporary file and a rename. Only regular files are taken, never links. Those `names`
+/// that the build didn't make are left out: features decide which binaries get built. With
+/// `required`, every name must be there; otherwise at least one.
+fn copy_bins(from: &Path, to: &Path, names: &[String], required: bool) -> Result<Vec<String>> {
+    let dir = from
+        .symlink_metadata()
+        .with_context(|| format!("the build left no {}", from.display()))?;
+    if !dir.is_dir() {
+        bail!(
+            "{} isn't a directory; refusing its binaries",
+            from.display()
+        );
+    }
+    fs::create_dir_all(to)?;
+    let mut copied = Vec::new();
+    for n in names {
+        let src = from.join(n);
+        let meta = match src.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if required {
+                    bail!("the build made no {n}");
+                }
+                continue;
+            }
+            r => r.with_context(|| format!("reading {}", src.display()))?,
+        };
+        if !meta.is_file() {
+            bail!("{} isn't a regular file; refusing it", src.display());
+        }
+        let mut file =
+            fs::File::open(&src).with_context(|| format!("opening {}", src.display()))?;
+        if !same_file(&meta, &file.metadata()?) {
+            bail!("{} changed while it was copied; refusing it", src.display());
+        }
+        let mut tmp = tempfile::NamedTempFile::new_in(to)?;
+        std::io::copy(&mut file, &mut tmp)?;
+        tmp.as_file().set_permissions(meta.permissions())?;
+        tmp.persist(to.join(n))
+            .with_context(|| format!("writing {}", to.join(n).display()))?;
+        copied.push(n.clone());
+    }
+    if copied.is_empty() {
+        bail!("the build made none of its binaries: {}", names.join(", "));
+    }
+    Ok(copied)
+}
+
+/// Whether the file opened is the one `lstat` saw, not something swapped in since.
+#[cfg(unix)]
+fn same_file(seen: &fs::Metadata, opened: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    seen.dev() == opened.dev() && seen.ino() == opened.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(seen: &fs::Metadata, opened: &fs::Metadata) -> bool {
+    opened.is_file() && seen.len() == opened.len()
 }
 
 /// Check, review or build one tool, as `opts.stage` says. Its errors name the tool.
@@ -591,19 +713,26 @@ fn install_one(
     // The tracking key contains the source path, so binaries from an earlier install are
     // owned by a "different" package: --force lets cargo replace them. Our stamp decides
     // whether to build at all.
+    let bins = expected_bins(name, tool, &checkout, &cargo_args)?;
+    let install_root = project.install_root(name);
+    // Binaries from an earlier build must not pass for this one's.
+    if install_root.exists() {
+        fs::remove_dir_all(&install_root)
+            .with_context(|| format!("removing {}", install_root.display()))?;
+    }
     let cmd = build_command(
-        project,
         &target_dir,
+        &install_root,
         &checkout.package_dir,
         &vendored.config_args,
         &cargo_args,
     )?;
-    // What `cargo install` writes: the build, the binaries and its records of them.
+    // What `cargo install` writes: the build, and a private root with the binaries and its
+    // records of them. `bin` stays out of reach: another tool's binaries and checksums are
+    // there.
     let writable = sandbox::Writable {
-        dirs: vec![target_dir.clone(), project.bin_dir()],
-        files: [".crates.toml", ".crates2.json"]
-            .map(|f| project.install_root().join(f))
-            .to_vec(),
+        dirs: vec![target_dir.clone()],
+        files: Vec::new(),
     };
     let mut cmd = match &sandbox {
         Some(kind) => {
@@ -647,7 +776,12 @@ fn install_one(
         bail!("{why}");
     }
 
-    let bins = installed_bins(project, name, &tool.version);
+    let bins = copy_bins(
+        &install_root.join("bin"),
+        &project.bin_dir(),
+        &bins,
+        !tool.bins.is_empty(),
+    )?;
     say!(
         "{name}: {} in {}",
         bins.join(", "),
@@ -683,8 +817,8 @@ fn install_one(
 
 /// The `cargo install` that builds the tool in `package_dir`.
 fn build_command(
-    project: &Project,
     target_dir: &Path,
+    install_root: &Path,
     package_dir: &Path,
     vendor_args: &[String],
     cargo_args: &[String],
@@ -695,7 +829,7 @@ fn build_command(
         .arg("--path")
         .arg(package_dir)
         .arg("--root")
-        .arg(project.install_root())
+        .arg(install_root)
         .arg("--target-dir")
         .arg(target_dir)
         .args(vendor_args)
@@ -709,7 +843,7 @@ fn build_command(
     // takes the place of a system binary a build script runs.
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut paths: Vec<_> = std::env::split_paths(&path).collect();
-    paths.push(project.bin_dir());
+    paths.push(install_root.join("bin"));
     cmd.env("PATH", std::env::join_paths(paths)?);
     Ok(cmd)
 }

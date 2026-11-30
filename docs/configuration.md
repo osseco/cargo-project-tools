@@ -89,7 +89,7 @@ On Windows, cargo checks certificate revocation through schannel, and sfw's loca
 | Linux | [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`), when it's on `PATH` and user namespaces are allowed |
 | Others, Windows included | None |
 
-In the sandbox, the build can write only to `.project-tools/targets/<tool>` (the build directory, with its own temp directory), `.project-tools/bin`, and cargo's install records `.project-tools/.crates.toml` and `.crates2.json`. Your project, `build-review.toml`, `CARGO_HOME` and your home directory are read-only, and there's no network. The build needs none: it runs from the vendored sources. Only the build is sandboxed. Downloading, vendoring and resolving run before it, outside, and through [sfw](#sfw).
+In the sandbox, the build can write only to `.project-tools/targets/<tool>`: the build directory, with its own temp directory and a private install root (`install-root`) where `cargo install` puts the binaries and its records of them. After the build, `install` copies into `.project-tools/bin` only the tool's own binaries: those named by `bins`, or else the binary targets of its package, as regular files and never links. Anything else the build wrote stays in the private root, so one tool's build can't replace another tool's binaries, checksums or stamps. Your project, `.project-tools/bin`, `build-review.toml`, `CARGO_HOME` and your home directory are read-only, and there's no network. The build needs none: it runs from the vendored sources. Only the build is sandboxed. Downloading, vendoring and resolving run before it, outside, and through [sfw](#sfw).
 
 | `sandbox` | Behavior |
 | --- | --- |
