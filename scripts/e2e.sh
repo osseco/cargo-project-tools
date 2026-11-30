@@ -33,8 +33,6 @@ isolated() {
     bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-net \
         --bind "$tools/targets" "$tools/targets" \
         --bind "$tools/bin" "$tools/bin" \
-        --bind "$tools/.crates.toml" "$tools/.crates.toml" \
-        --bind "$tools/.crates2.json" "$tools/.crates2.json" \
         -- "$@"
 }
 

@@ -271,8 +271,12 @@ fn a_sandboxed_command_reads_only_what_is_readable_in_home() {
         dirs: Vec::new(),
         files: Vec::new(),
     };
-    let script = "cat .ssh/id; cat project/.env; cat cargo/credentials.toml; \
-                  cat cargo/config.toml rustup/toolchains/rustc project/rust-toolchain.toml";
+    // Absolute paths: bwrap starts the command in the cwd it was given, the project.
+    let h = home.display();
+    let script = format!(
+        "cat {h}/.ssh/id; cat {h}/project/.env; cat {h}/cargo/credentials.toml; \
+         cat {h}/cargo/config.toml {h}/rustup/toolchains/rustc {h}/project/rust-toolchain.toml"
+    );
     let mut cmd = match &kind {
         Kind::SandboxExec => {
             let mut c = Command::new(SANDBOX_EXEC);
@@ -286,8 +290,8 @@ fn a_sandboxed_command_reads_only_what_is_readable_in_home() {
         }
     };
     let out = cmd
-        .args(["/bin/sh", "-c", script])
-        .current_dir(&home)
+        .args(["/bin/sh", "-c", &script])
+        .current_dir(home.join("project"))
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);

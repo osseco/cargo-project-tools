@@ -110,6 +110,8 @@ jobs:
           if-no-files-found: error
 
   # Every OS the tool is released for: paths, file times and process handling differ.
+  # Linux is ubuntu-latest, where bwrap runs as is, so the real-sandbox tests run here;
+  # the e2e job covers ubuntu-24.04, which blocks bwrap until a sysctl allows it.
   test:
     needs: vuln-check
     name: Test (${{ matrix.os }})
@@ -194,6 +196,9 @@ jobs:
   # The tool end to end on Linux (scripts/e2e.sh): a real install, a required sandbox
   # that's missing, an offline install from what `check` prepared with no network and a
   # read-only CARGO_HOME, and a build in bwrap. Nothing here is released.
+  # Pinned to ubuntu-24.04, not latest: its AppArmor stops the user namespaces bwrap
+  # needs until e2e.sh turns that off, the setup many users' CI still has. The test
+  # job covers ubuntu-latest.
   e2e:
     needs: vuln-check
     name: End to end (Linux)
