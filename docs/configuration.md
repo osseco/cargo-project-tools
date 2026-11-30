@@ -81,7 +81,7 @@ On Windows, cargo checks certificate revocation through schannel, and sfw's loca
 
 ## sandbox
 
-`install` (and `verify --repair`) run the build in an OS sandbox, so build scripts and proc macros, which run during the build, can't reach the network or write outside the build. That's on top of the [build review](build-review.md), not instead of it: everything stays readable, as cargo and rustc need your toolchain and `CARGO_HOME`.
+`install` (and `verify --repair`) run the build in an OS sandbox, so build scripts and proc macros, which run during the build, can't reach the network, write outside the build, or read your home directory and environment beyond what the build needs. That's on top of the [build review](build-review.md), not instead of it.
 
 | OS | Sandbox |
 | --- | --- |
@@ -89,7 +89,19 @@ On Windows, cargo checks certificate revocation through schannel, and sfw's loca
 | Linux | [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`), when it's on `PATH` and user namespaces are allowed |
 | Others, Windows included | None |
 
-In the sandbox, the build can write only to `.project-tools/targets/<tool>` (the build directory, with its own temp directory), `.project-tools/bin`, and cargo's install records `.project-tools/.crates.toml` and `.crates2.json`. Your project, `build-review.toml`, `CARGO_HOME` and your home directory are read-only, and there's no network. The build needs none: it runs from the vendored sources. Only the build is sandboxed. Downloading, vendoring and resolving run before it, outside, and through [sfw](#sfw).
+In the sandbox, the build can write only to `.project-tools/targets/<tool>`: the build directory, with its own temp directory and a private install root (`install-root`) where `cargo install` puts the binaries and its records of them. After the build, `install` copies into `.project-tools/bin` only the tool's own binaries: those named by `bins`, or else the binary targets of its package, as regular files and never links. Anything else the build wrote stays in the private root, so one tool's build can't replace another tool's binaries, checksums or stamps. Your project, `.project-tools/bin`, `build-review.toml` and `CARGO_HOME` are read-only, and there's no network. The build needs none: it runs from the vendored sources.
+
+Of your home directory, the build can read only:
+
+- `CARGO_HOME` and `RUSTUP_HOME`, but not cargo's `credentials` and `credentials.toml`
+- the toolchain (`rustc --print sysroot`)
+- `PATH` entries inside it, for linkers and compilers installed there
+- the tool's build directory
+- the cargo config and `rust-toolchain` files cargo and rustup look for from the project root up
+
+Everything else in it is hidden: on macOS, file contents can't be read, while names can still be looked up; on Linux, an empty directory is put in its place. A project outside your home directory, such as in CI, stays readable.
+
+The build's environment keeps only what cargo, rustup, rustc, C compilers, linkers and pkg-config read: `PATH`, `HOME`, the locale, `SSL_CERT_FILE`, `SDKROOT`, `CC`, `CFLAGS` and the like, and anything starting with `CARGO_`, `RUSTUP_`, `RUST`, `CC_`, `PKG_CONFIG` or `NIX_`. Names containing `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL` are dropped even then. So `GITHUB_TOKEN`, `CARGO_REGISTRY_TOKEN` and cloud credentials never reach a build script. Only the build is sandboxed. Downloading, vendoring and resolving run before it, outside, and through [sfw](#sfw).
 
 | `sandbox` | Behavior |
 | --- | --- |

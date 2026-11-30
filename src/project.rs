@@ -75,9 +75,10 @@ impl Project {
         self.root.join(TOOLS_DIR)
     }
 
-    /// `--root` for cargo install; binaries land in `<install_root>/bin`.
-    pub fn install_root(&self) -> PathBuf {
-        self.tools_dir()
+    /// `--root` for the sandboxed `cargo install` of `name`, inside its build directory.
+    /// Cargo puts the binaries in `<install_root>/bin`; `install` copies them to `bin`.
+    pub fn install_root(&self, name: &str) -> PathBuf {
+        self.target_dir(name).join("install-root")
     }
 
     pub fn bin_dir(&self) -> PathBuf {

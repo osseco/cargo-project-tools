@@ -113,14 +113,15 @@ fn stamp_depends_on_targets() {
 }
 
 #[test]
-fn the_build_is_offline_and_puts_bin_last_on_path() {
+fn the_build_is_offline_and_puts_its_private_bin_last_on_path() {
     let tmp = tempfile::tempdir().unwrap();
     let project = Project {
         root: tmp.path().to_path_buf(),
     };
-    let target = tmp.path().join("t");
+    let target = project.target_dir("t");
+    let root = project.install_root("t");
     fs::create_dir_all(&target).unwrap();
-    let cmd = build_command(&project, &target, tmp.path(), &[], &[]).unwrap();
+    let cmd = build_command(&target, &root, tmp.path(), &[], &[]).unwrap();
     let args: Vec<_> = cmd
         .get_args()
         .map(|a| a.to_string_lossy().into_owned())
@@ -131,11 +132,84 @@ fn the_build_is_offline_and_puts_bin_last_on_path() {
         .find(|(k, _)| *k == "PATH")
         .and_then(|(_, v)| v)
         .unwrap();
-    assert_eq!(std::env::split_paths(path).last(), Some(project.bin_dir()));
+    assert_eq!(std::env::split_paths(path).last(), Some(root.join("bin")));
+    // The root is inside the build directory, the only place the sandbox may write.
+    assert!(root.starts_with(&target));
+    let at = args.iter().position(|a| a == "--root").unwrap();
+    assert_eq!(args[at + 1], root.to_string_lossy());
 
     // Not twice when the user passed it.
-    let cmd = build_command(&project, &target, tmp.path(), &[], &["--offline".into()]).unwrap();
+    let cmd = build_command(&target, &root, tmp.path(), &[], &["--offline".into()]).unwrap();
     assert_eq!(cmd.get_args().filter(|a| *a == "--offline").count(), 1);
+}
+
+#[test]
+fn binary_names_get_the_target_suffix() {
+    assert_eq!(exe_suffix(None), std::env::consts::EXE_SUFFIX);
+    assert_eq!(exe_suffix(Some("x86_64-pc-windows-msvc")), ".exe");
+    assert_eq!(exe_suffix(Some("wasm32-wasip1")), ".wasm");
+    assert_eq!(exe_suffix(Some("aarch64-apple-darwin")), "");
+}
+
+#[test]
+fn only_the_named_regular_files_are_copied() {
+    let tmp = tempfile::tempdir().unwrap();
+    let from = tmp.path().join("root/bin");
+    let to = tmp.path().join("bin");
+    fs::create_dir_all(&from).unwrap();
+    fs::write(from.join("tool"), b"binary").unwrap();
+    // Something a build script left behind under another tool's name.
+    fs::write(from.join("other-tool"), b"planted").unwrap();
+
+    let names = vec!["tool".to_string(), "tool-extra".to_string()];
+    let copied = copy_bins(&from, &to, &names, false).unwrap();
+    assert_eq!(copied, ["tool"]);
+    assert_eq!(fs::read(to.join("tool")).unwrap(), b"binary");
+    assert!(!to.join("other-tool").exists());
+    assert!(!to.join("tool-extra").exists());
+
+    // With `bins` set, each one must be there.
+    let err = copy_bins(&from, &to, &names, true).unwrap_err();
+    assert!(err.to_string().contains("tool-extra"), "{err}");
+
+    // None of them at all is an error too.
+    assert!(copy_bins(&from, &to, &["nothing".to_string()], false).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn copying_refuses_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    let from = tmp.path().join("root/bin");
+    let to = tmp.path().join("bin");
+    fs::create_dir_all(&from).unwrap();
+    fs::write(tmp.path().join("elsewhere"), b"x").unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("elsewhere"), from.join("tool")).unwrap();
+    let names = vec!["tool".to_string()];
+    let err = copy_bins(&from, &to, &names, true).unwrap_err();
+    assert!(err.to_string().contains("regular file"), "{err}");
+
+    // Nor a linked `bin` directory.
+    let linked = tmp.path().join("linked");
+    std::os::unix::fs::symlink(&to, &linked).unwrap();
+    fs::create_dir_all(&to).unwrap();
+    let err = copy_bins(&linked, &tmp.path().join("out"), &names, true).unwrap_err();
+    assert!(err.to_string().contains("isn't a directory"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn copied_binaries_keep_their_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let from = tmp.path().join("root/bin");
+    let to = tmp.path().join("bin");
+    fs::create_dir_all(&from).unwrap();
+    fs::write(from.join("tool"), b"binary").unwrap();
+    fs::set_permissions(from.join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
+    copy_bins(&from, &to, &["tool".to_string()], true).unwrap();
+    let mode = fs::metadata(to.join("tool")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
 }
 
 #[test]

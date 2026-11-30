@@ -1,6 +1,8 @@
-//! Runs a tool's build in an OS sandbox: no network, and writes only where the build puts
-//! its output. `sandbox-exec` on macOS, `bwrap` on Linux, none elsewhere. Everything stays
-//! readable: cargo and rustc need the toolchain and `CARGO_HOME`.
+//! Runs a tool's build in an OS sandbox: no network, writes only where the build puts its
+//! output, and of the home directory only what the build needs: the toolchain,
+//! `CARGO_HOME` (without its credentials) and cargo's and rustup's config files. The
+//! environment is cut down to what compilers read, so tokens stay out of build scripts.
+//! `sandbox-exec` on macOS, `bwrap` on Linux, none elsewhere.
 
 use std::ffi::OsString;
 use std::fs;
@@ -21,6 +23,185 @@ pub struct Writable {
     pub dirs: Vec<PathBuf>,
     /// Single files, created empty when missing.
     pub files: Vec<PathBuf>,
+}
+
+/// What the sandboxed build may read of the home directory; the rest of it is hidden.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Readable {
+    /// The home directory to hide; none when there's nothing to hide.
+    home: Option<PathBuf>,
+    /// Directories under it that stay readable.
+    dirs: Vec<PathBuf>,
+    /// Files under it that stay readable, where they exist.
+    files: Vec<PathBuf>,
+    /// Files inside `dirs` that are hidden all the same.
+    hidden: Vec<PathBuf>,
+    /// The working directory, when it's in the home directory. Finding it needs the names
+    /// in it and each directory above it, but not their files.
+    cwd: Option<PathBuf>,
+}
+
+/// Where the build looks for things in the home directory.
+struct Places<'a> {
+    home: &'a Path,
+    cargo_home: &'a Path,
+    rustup_home: &'a Path,
+    /// `rustc --print sysroot`, for a toolchain outside `rustup_home`.
+    sysroot: Option<&'a Path>,
+    /// `PATH`, for linkers and compilers installed in the home directory.
+    path: &'a [PathBuf],
+    /// Cargo's working directory: config and toolchain files are found from here up.
+    cwd: &'a Path,
+    writable: &'a Writable,
+}
+
+/// Config files cargo and rustup look for in each directory from the working directory up.
+const FOUND_UPWARDS: &[&str] = &[
+    ".cargo/config",
+    ".cargo/config.toml",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+];
+
+/// Credentials cargo keeps in `CARGO_HOME`.
+const CREDENTIALS: &[&str] = &["credentials", "credentials.toml"];
+
+/// What stays readable of the home directory, from `places` with links resolved.
+fn readable(places: &Places) -> Readable {
+    let Ok(home) = places.home.canonicalize() else {
+        return Readable::default();
+    };
+    // Hiding `/` would hide the system.
+    if home.parent().is_none() {
+        return Readable::default();
+    }
+    let under_home = |p: &Path| p.canonicalize().ok().filter(|p| p.starts_with(&home));
+    let mut dirs: Vec<PathBuf> = [places.cargo_home, places.rustup_home]
+        .into_iter()
+        .chain(places.sysroot)
+        .chain(places.writable.dirs.iter().map(PathBuf::as_path))
+        .filter_map(under_home)
+        .collect();
+    // A `PATH` entry of the home directory itself would show all of it.
+    dirs.extend(
+        places
+            .path
+            .iter()
+            .filter_map(|p| under_home(p))
+            .filter(|p| *p != home),
+    );
+    dirs.sort();
+    dirs.dedup();
+    let mut files: Vec<PathBuf> = places
+        .writable
+        .files
+        .iter()
+        .filter_map(|f| under_home(f))
+        .collect();
+    let cwd = places.cwd.canonicalize().ok();
+    for dir in cwd.iter().flat_map(|c| c.ancestors()) {
+        files.extend(FOUND_UPWARDS.iter().map(|f| dir.join(f)));
+    }
+    files.retain(|f| f.starts_with(&home));
+    let cwd = cwd.filter(|c| c.starts_with(&home));
+    let hidden = places
+        .cargo_home
+        .canonicalize()
+        .map(|c| CREDENTIALS.iter().map(|f| c.join(f)).collect())
+        .unwrap_or_default();
+    Readable {
+        home: Some(home),
+        dirs,
+        files,
+        hidden,
+        cwd,
+    }
+}
+
+/// What stays readable for a build run in `cwd`, from this process's environment.
+fn readable_here(cwd: &Path, writable: &Writable) -> Readable {
+    let Some(home) = std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+    else {
+        return Readable::default();
+    };
+    let from_env = |key: &str, default: &str| {
+        std::env::var_os(key)
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| home.join(default), PathBuf::from)
+    };
+    let cargo_home = from_env("CARGO_HOME", ".cargo");
+    let rustup_home = from_env("RUSTUP_HOME", ".rustup");
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
+    let sysroot = process::output(
+        Command::new(rustc)
+            .args(["--print", "sysroot"])
+            .current_dir(cwd),
+    )
+    .ok()
+    .map(|s| PathBuf::from(s.trim()));
+    let path: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    readable(&Places {
+        home: &home,
+        cargo_home: &cargo_home,
+        rustup_home: &rustup_home,
+        sysroot: sysroot.as_deref(),
+        path: &path,
+        cwd,
+        writable,
+    })
+}
+
+/// Environment variables the build keeps: what cargo, rustup, rustc, C compilers, linkers
+/// and pkg-config read. Anything else, such as CI and registry tokens, is left out.
+fn keeps_env(name: &str) -> bool {
+    const NAMES: &[&str] = &[
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TERM",
+        "LANG",
+        "TZ",
+        "NO_COLOR",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "SDKROOT",
+        "DEVELOPER_DIR",
+        "MACOSX_DEPLOYMENT_TARGET",
+        "GIT_CEILING_DIRECTORIES",
+        "CC",
+        "CXX",
+        "AR",
+        "LD",
+        "CFLAGS",
+        "CXXFLAGS",
+        "LDFLAGS",
+        "CPPFLAGS",
+    ];
+    const PREFIXES: &[&str] = &[
+        "LC_",
+        "CARGO_",
+        "RUSTUP_",
+        "RUST",
+        "CC_",
+        "CXX_",
+        "AR_",
+        "CFLAGS_",
+        "CXXFLAGS_",
+        "PKG_CONFIG",
+        "CLICOLOR",
+        "NIX_",
+    ];
+    let upper = name.to_ascii_uppercase();
+    let secret = ["TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"]
+        .iter()
+        .any(|s| upper.contains(s));
+    !secret && (NAMES.contains(&name) || PREFIXES.iter().any(|p| name.starts_with(p)))
 }
 
 /// A working sandbox.
@@ -102,19 +283,31 @@ fn decide(
 pub fn wrap(cmd: Command, kind: &Kind, writable: &Writable, tmp: &Path) -> Result<Command> {
     let writable = resolve(writable, tmp)?;
     let tmp = tmp.canonicalize()?;
+    let cwd = match cmd.get_current_dir() {
+        Some(d) => d.to_path_buf(),
+        None => std::env::current_dir()?,
+    };
+    let readable = readable_here(&cwd, &writable);
     let mut out = match kind {
         Kind::SandboxExec => {
             let mut c = Command::new(SANDBOX_EXEC);
-            c.arg("-p").arg(seatbelt_profile(&writable));
+            c.arg("-p").arg(seatbelt_profile(&writable, &readable));
             c
         }
         Kind::Bwrap(bwrap) => {
             let mut c = Command::new(bwrap);
-            c.args(bwrap_args(&writable)).arg("--");
+            c.args(bwrap_args(&writable, &readable)).arg("--");
             c
         }
     };
     out.arg(cmd.get_program()).args(cmd.get_args());
+    out.env_clear();
+    for (key, value) in std::env::vars_os() {
+        if key.to_str().is_some_and(keeps_env) {
+            out.env(key, value);
+        }
+    }
+    // What the build command sets itself is ours, and stays.
     for (key, value) in cmd.get_envs() {
         match value {
             Some(v) => out.env(key, v),
@@ -187,9 +380,55 @@ fn works(mut probe: Command, name: &str) -> std::result::Result<(), String> {
     }
 }
 
-/// A Seatbelt profile: everything allowed but the network and writes outside `writable`
-/// (and `/dev`, for `/dev/null` and the terminal).
-fn seatbelt_profile(writable: &Writable) -> String {
+/// A Seatbelt profile: everything allowed but the network, writes outside `writable` (and
+/// `/dev`, for `/dev/null` and the terminal), and reading the home directory beyond
+/// `readable`. Later rules win. Looking up files (metadata) stays allowed, so paths through
+/// the home directory still resolve.
+fn seatbelt_profile(writable: &Writable, readable: &Readable) -> String {
+    let mut reads = String::new();
+    if let Some(home) = &readable.home {
+        reads.push_str(&format!(
+            "(deny file-read-data (subpath {}))\n",
+            sbpl_string(home)
+        ));
+        let allow: Vec<String> = readable
+            .dirs
+            .iter()
+            .map(|d| format!("(subpath {})", sbpl_string(d)))
+            .chain(
+                readable
+                    .files
+                    .iter()
+                    .map(|f| format!("(literal {})", sbpl_string(f))),
+            )
+            // A directory as a literal: its names, not its files.
+            .chain(
+                readable
+                    .cwd
+                    .iter()
+                    .flat_map(|c| c.ancestors())
+                    .take_while(|d| d.starts_with(home))
+                    .map(|d| format!("(literal {})", sbpl_string(d))),
+            )
+            .collect();
+        if !allow.is_empty() {
+            reads.push_str(&format!(
+                "(allow file-read-data\n  {})\n",
+                allow.join("\n  ")
+            ));
+        }
+        if !readable.hidden.is_empty() {
+            let hidden: Vec<String> = readable
+                .hidden
+                .iter()
+                .map(|f| format!("(literal {})", sbpl_string(f)))
+                .collect();
+            reads.push_str(&format!(
+                "(deny file-read-data\n  {})\n",
+                hidden.join("\n  ")
+            ));
+        }
+    }
     let mut allow = vec![format!("(subpath {})", sbpl_string(Path::new("/dev")))];
     allow.extend(
         writable
@@ -204,7 +443,7 @@ fn seatbelt_profile(writable: &Writable) -> String {
             .map(|f| format!("(literal {})", sbpl_string(f))),
     );
     format!(
-        "(version 1)\n(allow default)\n(deny network*)\n(deny file-write*)\n(allow file-write*\n  {})\n",
+        "(version 1)\n(allow default)\n(deny network*)\n{reads}(deny file-write*)\n(allow file-write*\n  {})\n",
         allow.join("\n  ")
     )
 }
@@ -215,9 +454,10 @@ fn sbpl_string(path: &Path) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// bwrap's arguments: the whole system read-only, a fresh `/dev`, no network, and
-/// `writable` bound writable in place.
-fn bwrap_args(writable: &Writable) -> Vec<OsString> {
+/// bwrap's arguments: the whole system read-only, a fresh `/dev`, no network, the home
+/// directory replaced by an empty one with `readable` bound back read-only, and `writable`
+/// bound writable in place.
+fn bwrap_args(writable: &Writable, readable: &Readable) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         "--ro-bind",
         "/",
@@ -229,6 +469,26 @@ fn bwrap_args(writable: &Writable) -> Vec<OsString> {
     ]
     .map(OsString::from)
     .to_vec();
+    if let Some(home) = &readable.home {
+        args.extend([OsString::from("--tmpfs"), home.into()]);
+        // Cargo runs from there, and finds its config from there up.
+        if let Some(cwd) = &readable.cwd {
+            args.extend([OsString::from("--dir"), cwd.into()]);
+            args.extend([OsString::from("--chdir"), cwd.into()]);
+        }
+        // bwrap fails on a source that isn't there.
+        for p in readable
+            .dirs
+            .iter()
+            .chain(&readable.files)
+            .filter(|p| p.exists())
+        {
+            args.extend([OsString::from("--ro-bind"), p.into(), p.into()]);
+        }
+        for p in readable.hidden.iter().filter(|p| p.exists()) {
+            args.extend([OsString::from("--ro-bind"), "/dev/null".into(), p.into()]);
+        }
+    }
     for p in writable.dirs.iter().chain(&writable.files) {
         args.extend([OsString::from("--bind"), p.into(), p.into()]);
     }
