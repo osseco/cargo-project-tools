@@ -396,3 +396,34 @@ fn update_flags() {
     assert!(help.contains("update"), "{help}");
     assert!(!help.contains("upgrade"), "{help}");
 }
+
+#[test]
+fn cargo_auditable_is_built_before_the_tools_it_wraps() {
+    let config: Config = toml::from_str(
+        "[tool.aaa]\nversion = \"1.0.0\"\n\n[tool.cargo-auditable]\nversion = \"0.7.7\"\n\n[tool.zzz]\nversion = \"1.0.0\"\n",
+    )
+    .unwrap();
+    let names = |tools: Vec<(&str, &config::Tool)>| -> Vec<String> {
+        tools.into_iter().map(|(n, _)| n.to_string()).collect()
+    };
+    let all = config.select(&[]).unwrap();
+    assert_eq!(
+        names(auditable_first(&config, all, true)),
+        ["cargo-auditable", "aaa", "zzz"]
+    );
+    // Taken along when another tool is selected, so that one builds with it.
+    let one = config.select(&["zzz".to_string()]).unwrap();
+    assert_eq!(
+        names(auditable_first(&config, one.clone(), true)),
+        ["cargo-auditable", "zzz"]
+    );
+    // Not when repairing: only what didn't verify is rebuilt.
+    assert_eq!(names(auditable_first(&config, one, false)), ["zzz"]);
+    // Without it as a tool, nothing changes.
+    let plain = tools();
+    let all = plain.select(&[]).unwrap();
+    assert_eq!(
+        names(auditable_first(&plain, all.clone(), true)),
+        names(all)
+    );
+}

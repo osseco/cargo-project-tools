@@ -136,6 +136,8 @@ A `rust-toolchain` or `rust-toolchain.toml` in the tool's source is removed befo
 
 After building, it writes the sha256 of each of the tool's binaries to `.project-tools/bin/<tool>.sha256`, in `sha256sum` format, for [`verify`](#verify).
 
+When `cargo-auditable` is a tool, it's installed first, also when you name only other tools, and the others are built with it. See [Auditable binaries](how-it-works.md#auditable-binaries).
+
 To check all this without building, use [`check`](#check).
 
 | Option | Meaning |

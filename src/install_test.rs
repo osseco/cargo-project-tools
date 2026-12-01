@@ -121,7 +121,7 @@ fn the_build_is_offline_and_puts_its_private_bin_last_on_path() {
     let target = project.target_dir("t");
     let root = project.install_root("t");
     fs::create_dir_all(&target).unwrap();
-    let cmd = build_command(&target, &root, tmp.path(), &[], &[]).unwrap();
+    let cmd = build_command(&target, &root, tmp.path(), &[], &[], None).unwrap();
     let args: Vec<_> = cmd
         .get_args()
         .map(|a| a.to_string_lossy().into_owned())
@@ -139,8 +139,60 @@ fn the_build_is_offline_and_puts_its_private_bin_last_on_path() {
     assert_eq!(args[at + 1], root.to_string_lossy());
 
     // Not twice when the user passed it.
-    let cmd = build_command(&target, &root, tmp.path(), &[], &["--offline".into()]).unwrap();
+    let cmd = build_command(&target, &root, tmp.path(), &[], &["--offline".into()], None).unwrap();
     assert_eq!(cmd.get_args().filter(|a| *a == "--offline").count(), 1);
+}
+
+#[test]
+fn a_wrapper_runs_the_same_install_through_cargo_auditable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = Project {
+        root: tmp.path().to_path_buf(),
+    };
+    let target = project.target_dir("t");
+    let root = project.install_root("t");
+    fs::create_dir_all(&target).unwrap();
+    let wrapper = target.join("stage1/bin/cargo-auditable");
+    let plain = build_command(&target, &root, tmp.path(), &[], &[], None).unwrap();
+    let wrapped = build_command(&target, &root, tmp.path(), &[], &[], Some(&wrapper)).unwrap();
+    assert_eq!(wrapped.get_program(), wrapper.as_os_str());
+    let args: Vec<_> = wrapped.get_args().collect();
+    assert_eq!(args[0], "auditable");
+    // The rest is the plain command's, word for word.
+    assert!(
+        args[1..]
+            .iter()
+            .eq(plain.get_args().collect::<Vec<_>>().iter())
+    );
+    let env = |cmd: &Command, key: &str| {
+        cmd.get_envs()
+            .find(|(k, _)| *k == key)
+            .and_then(|(_, v)| v.map(ToOwned::to_owned))
+    };
+    // cargo-auditable runs `$CARGO`, which is what we'd have run.
+    assert_eq!(env(&wrapped, "CARGO").as_deref(), Some(plain.get_program()));
+    for key in [
+        "GIT_ALLOW_PROTOCOL",
+        "CARGO_NET_GIT_FETCH_WITH_CLI",
+        "GIT_CEILING_DIRECTORIES",
+        "PATH",
+    ] {
+        assert_eq!(env(&wrapped, key), env(&plain, key), "{key}");
+    }
+}
+
+#[test]
+fn cargo_auditable_is_built_for_this_machine() {
+    let args: Vec<String> = [
+        "--profile",
+        "release",
+        "--target",
+        "x86_64-pc-windows-msvc",
+        "--locked",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(host_only(args), ["--profile", "release", "--locked"]);
 }
 
 #[test]
@@ -346,6 +398,7 @@ fn an_offline_install_needs_what_check_prepared() {
                 stage: Stage::Install,
                 checksums: Checksums::Write,
                 targets: None,
+                auditable: None,
             },
         )
         .map_err(|e| format!("{e:#}"))
@@ -367,6 +420,7 @@ fn an_offline_install_needs_what_check_prepared() {
                 stage: Stage::Install,
                 checksums: Checksums::Write,
                 targets: None,
+                auditable: None,
             },
         )
         .unwrap_err()
@@ -406,4 +460,79 @@ fn an_offline_install_needs_what_check_prepared() {
     .unwrap();
     let err = run(true);
     assert!(err.contains("check --force"), "{err}");
+}
+
+#[test]
+fn tools_built_with_cargo_auditable_have_their_own_key() {
+    let key = || stamp_key("t", &tool(), "lock", "", &[], None);
+    // Without it, stamps from before stay valid.
+    assert_eq!(wrapped_key(key(), None), key());
+    let with = wrapped_key(key(), Some("0.7.7\0lockhash"));
+    assert_ne!(with, key());
+    // Another version or lock of cargo-auditable rebuilds the tool.
+    assert_ne!(with, wrapped_key(key(), Some("0.7.8\0lockhash")));
+    assert_ne!(with, wrapped_key(key(), Some("0.7.7\0other")));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let project = Project {
+        root: tmp.path().to_path_buf(),
+    };
+    let lock = project.lock_path(AUDITABLE);
+    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    fs::write(&lock, "version = 4\n").unwrap();
+    let auditable = tool();
+    let id = auditable_id(&project, &auditable).unwrap();
+    fs::write(&lock, "version = 4\n# changed\n").unwrap();
+    assert_ne!(auditable_id(&project, &auditable).unwrap(), id);
+}
+
+#[test]
+fn the_wrapper_is_the_installed_cargo_auditable_and_matches_its_checksum() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = Project {
+        root: tmp.path().to_path_buf(),
+    };
+    let dir = project.target_dir("t").join("auditable");
+    let name = format!("{AUDITABLE}{}", std::env::consts::EXE_SUFFIX);
+    let err = format!("{:#}", wrapper_in(&project, &dir).unwrap_err());
+    assert!(err.contains("isn't installed"), "{err}");
+
+    let bin = project.bin_dir();
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join(&name), b"auditable").unwrap();
+    checksum::write(&project, AUDITABLE, std::slice::from_ref(&name)).unwrap();
+    let wrapper = wrapper_in(&project, &dir).unwrap();
+    assert_eq!(wrapper, dir.join(&name));
+    assert_eq!(fs::read(&wrapper).unwrap(), b"auditable");
+
+    // A binary that changed since it was installed isn't run.
+    fs::write(bin.join(&name), b"replaced").unwrap();
+    let err = format!("{:#}", wrapper_in(&project, &dir).unwrap_err());
+    assert!(err.contains("doesn't match its checksum"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_wrapper_is_never_a_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = Project {
+        root: tmp.path().to_path_buf(),
+    };
+    let bin = project.bin_dir();
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(tmp.path().join("elsewhere"), b"auditable").unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("elsewhere"), bin.join(AUDITABLE)).unwrap();
+    fs::write(
+        checksum::path(&project, AUDITABLE),
+        format!(
+            "{}  {AUDITABLE}\n",
+            checksum::file_sha256(&tmp.path().join("elsewhere")).unwrap()
+        ),
+    )
+    .unwrap();
+    let err = format!(
+        "{:#}",
+        wrapper_in(&project, &project.target_dir("t").join("auditable")).unwrap_err()
+    );
+    assert!(err.contains("isn't a regular file"), "{err}");
 }

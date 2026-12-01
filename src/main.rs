@@ -1078,7 +1078,7 @@ fn audit(project: &Project, config: &Config, args: AuditArgs) -> Result<ExitCode
 
 /// Audit every selected tool's lock first, so nothing is built when one of them fails.
 fn install(project: &Project, config: &Config, args: &InstallArgs) -> Result<()> {
-    let tools = config.select(&args.names)?;
+    let tools = auditable_first(config, config.select(&args.names)?, true);
     let reloaded;
     let config = if check_targets(project, config, &tools, &args.build, args.approve_target)? {
         reloaded = Config::load(&project.config_path())?;
@@ -1086,7 +1086,7 @@ fn install(project: &Project, config: &Config, args: &InstallArgs) -> Result<()>
     } else {
         config
     };
-    let tools = config.select(&args.names)?;
+    let tools = auditable_first(config, config.select(&args.names)?, true);
     if !args.no_audit {
         audit_gate(
             project,
@@ -1112,17 +1112,34 @@ fn install(project: &Project, config: &Config, args: &InstallArgs) -> Result<()>
                 stage: install::Stage::Install,
                 checksums: install::Checksums::Write,
                 targets: config.targets_for(tool),
+                auditable: config.tool.get(install::AUDITABLE),
             },
         )?;
     }
     Ok(())
 }
 
+/// cargo-auditable, when it's a tool, goes first: the other tools are built with it. With
+/// `add`, it's taken even when it isn't selected, so the others never build without it.
+fn auditable_first<'a>(
+    config: &'a Config,
+    mut tools: Vec<(&'a str, &'a config::Tool)>,
+    add: bool,
+) -> Vec<(&'a str, &'a config::Tool)> {
+    if let Some(at) = tools.iter().position(|(n, _)| *n == install::AUDITABLE) {
+        let first = tools.remove(at);
+        tools.insert(0, first);
+    } else if add && let Some((name, tool)) = config.tool.get_key_value(install::AUDITABLE) {
+        tools.insert(0, (name.as_str(), tool));
+    }
+    tools
+}
+
 /// `check`: the targets, the audit and each tool's build review, as `install` checks them,
 /// without building or recording anything. Keeps going after a failure, so one run reports
 /// everything.
 fn check(project: &Project, config: &Config, args: &CheckArgs) -> Result<()> {
-    let tools = config.select(&args.names)?;
+    let tools = auditable_first(config, config.select(&args.names)?, true);
     let mut failed: Vec<String> = Vec::new();
     if let Err(e) = check_targets(project, config, &tools, &args.build, false) {
         output::print_error(&e);
@@ -1156,6 +1173,7 @@ fn check(project: &Project, config: &Config, args: &CheckArgs) -> Result<()> {
                 stage: install::Stage::Check,
                 checksums: install::Checksums::Write,
                 targets: config.targets_for(tool),
+                auditable: config.tool.get(install::AUDITABLE),
             },
         );
         if let Err(e) = checked {
@@ -1212,6 +1230,7 @@ fn review(project: &Project, config: &Config, args: &ReviewArgs) -> Result<()> {
                 },
                 checksums: install::Checksums::Write,
                 targets: config.targets_for(tool),
+                auditable: config.tool.get(install::AUDITABLE),
             },
         )?;
     }
@@ -1311,6 +1330,7 @@ fn verify(project: &Project, config: &Config, args: &VerifyArgs) -> Result<ExitC
         }
     }
     if args.repair && !repairable.is_empty() {
+        let repairable = auditable_first(config, repairable, false);
         check_targets(project, config, &repairable, &args.build, false)?;
         if !args.no_audit {
             audit_gate(
@@ -1337,6 +1357,7 @@ fn verify(project: &Project, config: &Config, args: &VerifyArgs) -> Result<ExitC
                     stage: install::Stage::Install,
                     checksums: install::Checksums::Expect,
                     targets: config.targets_for(tool),
+                    auditable: config.tool.get(install::AUDITABLE),
                 },
             );
             match repaired {
