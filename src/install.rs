@@ -24,6 +24,9 @@ use crate::vendor;
 /// Where stamps lived before they moved to `bin/.stamps`.
 const OLD_STAMP: &str = ".install-stamp.json";
 
+/// The tool that, once installed, embeds the dependency list in the other tools' binaries.
+pub const AUDITABLE: &str = "cargo-auditable";
+
 /// What an installation was built from; a different stamp means rebuild.
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 struct Stamp {
@@ -291,6 +294,20 @@ pub fn cargo_args(tool: &Tool, build: &Build, args: &BuildArgs) -> Vec<String> {
     out
 }
 
+/// `args` without a `--target`, for a build this machine runs.
+fn host_only(args: Vec<String>) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut args = args.into_iter();
+    while let Some(a) = args.next() {
+        if a == "--target" {
+            args.next();
+        } else {
+            out.push(a);
+        }
+    }
+    out
+}
+
 /// Flags that don't change the output and so stay out of the stamp.
 fn affects_output(arg: &str) -> bool {
     !matches!(
@@ -550,7 +567,11 @@ fn install_one(
     })?;
     lock::check_root(&lock::parse(&lock_text)?, name, &tool.version)?;
 
-    let cargo_args = cargo_args(tool, build, args);
+    let mut cargo_args = cargo_args(tool, build, args);
+    // Other builds run it as their wrapper, here.
+    if name == AUDITABLE {
+        cargo_args = host_only(cargo_args);
+    }
     let review_digest = review::file_digest(project, name)?;
     let key = stamp_key(
         name,
@@ -720,60 +741,37 @@ fn install_one(
         fs::remove_dir_all(&install_root)
             .with_context(|| format!("removing {}", install_root.display()))?;
     }
-    let cmd = build_command(
-        &target_dir,
-        &install_root,
-        &checkout.package_dir,
-        &vendored.config_args,
-        &cargo_args,
-    )?;
-    // What `cargo install` writes: the build, and a private root with the binaries and its
-    // records of them. `bin` stays out of reach: another tool's binaries and checksums are
-    // there.
-    let writable = sandbox::Writable {
-        dirs: vec![target_dir.clone()],
-        files: Vec::new(),
-    };
-    let mut cmd = match &sandbox {
-        Some(kind) => {
-            say!("Building {name} {} in {}", tool.version, kind.name());
-            sandbox::wrap(cmd, kind, &writable, &target_dir.join("tmp"))?
-        }
-        None => {
-            say!("Building {name} {} without a sandbox", tool.version);
-            cmd
-        }
-    };
     let sandbox_name = sandbox.as_ref().map_or("none", sandbox::Kind::name);
-    if let Err(e) = process::run(&mut cmd) {
-        let Some(failed) = e.downcast_ref::<process::Failed>() else {
-            // It didn't start: that error says why.
-            return Err(e);
-        };
-        let mut why = match failed.code {
-            Some(code) => format!("failed to build (cargo exit {code})"),
-            None => "failed to build (cargo was ended by a signal)".to_string(),
-        };
-        // What `check` prepared had the review applied to it, so it can't be built again.
-        if reused {
-            why.push_str(
-                "; what `check` prepared is used up, so run `check` again before an offline \
-                 retry",
-            );
+    let build_into = |root: &Path, wrapper: Option<&Path>| -> Result<()> {
+        let cmd = build_command(
+            &target_dir,
+            root,
+            &checkout.package_dir,
+            &vendored.config_args,
+            &cargo_args,
+            wrapper,
+        )?;
+        run_build(name, tool, cmd, sandbox.as_ref(), &target_dir, reused)
+    };
+    if name == AUDITABLE {
+        // It builds itself: a plain build first, whose binary then wraps the real one.
+        let stage1 = target_dir.join("stage1");
+        if stage1.exists() {
+            fs::remove_dir_all(&stage1)
+                .with_context(|| format!("removing {}", stage1.display()))?;
         }
-        // The command is long (the sandbox profile is part of it): its own field, and once
-        // on stderr, rather than in every message.
-        say!("  the build command was: {}", shown_line(&failed.command));
-        output::emit(Record::BuildFailed {
-            tool: name.to_string(),
-            tool_version: tool.version.clone(),
-            sandbox: sandbox_name.to_string(),
-            exit_status: failed.code,
-            prepared: reused,
-            command: failed.command.clone(),
-            message: format!("{name} {} {why}", tool.version),
-        });
-        bail!("{why}");
+        say!("Building {name} {} plain first", tool.version);
+        build_into(&stage1, None)?;
+        let wrapper = stage1
+            .join("bin")
+            .join(format!("{AUDITABLE}{}", std::env::consts::EXE_SUFFIX));
+        if !wrapper.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            bail!("the plain build made no {}", wrapper.display());
+        }
+        say!("Rebuilding {name} {} with itself", tool.version);
+        build_into(&install_root, Some(&wrapper))?;
+    } else {
+        build_into(&install_root, None)?;
     }
 
     let bins = copy_bins(
@@ -815,15 +813,92 @@ fn install_one(
     Ok(())
 }
 
-/// The `cargo install` that builds the tool in `package_dir`.
+/// Run one build of `name`, in the sandbox when there is one. A failure gets a
+/// `build-failed` record.
+fn run_build(
+    name: &str,
+    tool: &Tool,
+    cmd: Command,
+    sandbox: Option<&sandbox::Kind>,
+    target_dir: &Path,
+    reused: bool,
+) -> Result<()> {
+    // What `cargo install` writes: the build, and a private root with the binaries and its
+    // records of them. `bin` stays out of reach: another tool's binaries and checksums are
+    // there.
+    let writable = sandbox::Writable {
+        dirs: vec![target_dir.to_path_buf()],
+        files: Vec::new(),
+    };
+    let mut cmd = match sandbox {
+        Some(kind) => {
+            say!("Building {name} {} in {}", tool.version, kind.name());
+            sandbox::wrap(cmd, kind, &writable, &target_dir.join("tmp"))?
+        }
+        None => {
+            say!("Building {name} {} without a sandbox", tool.version);
+            cmd
+        }
+    };
+    let sandbox_name = sandbox.map_or("none", sandbox::Kind::name);
+    if let Err(e) = process::run(&mut cmd) {
+        let Some(failed) = e.downcast_ref::<process::Failed>() else {
+            // It didn't start: that error says why.
+            return Err(e);
+        };
+        let mut why = match failed.code {
+            Some(code) => format!("failed to build (cargo exit {code})"),
+            None => "failed to build (cargo was ended by a signal)".to_string(),
+        };
+        // What `check` prepared had the review applied to it, so it can't be built again.
+        if reused {
+            why.push_str(
+                "; what `check` prepared is used up, so run `check` again before an offline \
+                 retry",
+            );
+        }
+        // The command is long (the sandbox profile is part of it): its own field, and once
+        // on stderr, rather than in every message.
+        say!("  the build command was: {}", shown_line(&failed.command));
+        output::emit(Record::BuildFailed {
+            tool: name.to_string(),
+            tool_version: tool.version.clone(),
+            sandbox: sandbox_name.to_string(),
+            exit_status: failed.code,
+            prepared: reused,
+            command: failed.command.clone(),
+            message: format!("{name} {} {why}", tool.version),
+        });
+        bail!("{why}");
+    }
+    Ok(())
+}
+
+/// The `cargo install` that builds the tool in `package_dir`. With a `wrapper`, the
+/// cargo-auditable binary at that path runs it as `cargo auditable install`.
 fn build_command(
     target_dir: &Path,
     install_root: &Path,
     package_dir: &Path,
     vendor_args: &[String],
     cargo_args: &[String],
+    wrapper: Option<&Path>,
 ) -> Result<Command> {
-    let mut cmd = process::cargo();
+    let mut cmd = match wrapper {
+        None => process::cargo(),
+        Some(wrapper) => {
+            // cargo-auditable runs `$CARGO` with the rest of its arguments.
+            let cargo = process::cargo();
+            let mut cmd = Command::new(wrapper);
+            cmd.arg("auditable").env("CARGO", cargo.get_program());
+            for (key, value) in cargo.get_envs() {
+                if let Some(value) = value {
+                    cmd.env(key, value);
+                }
+            }
+            cmd
+        }
+    };
     process::git_ceiling(&mut cmd, target_dir)?;
     cmd.args(["install", "--locked", "--force"])
         .arg("--path")

@@ -121,7 +121,7 @@ fn the_build_is_offline_and_puts_its_private_bin_last_on_path() {
     let target = project.target_dir("t");
     let root = project.install_root("t");
     fs::create_dir_all(&target).unwrap();
-    let cmd = build_command(&target, &root, tmp.path(), &[], &[]).unwrap();
+    let cmd = build_command(&target, &root, tmp.path(), &[], &[], None).unwrap();
     let args: Vec<_> = cmd
         .get_args()
         .map(|a| a.to_string_lossy().into_owned())
@@ -139,8 +139,60 @@ fn the_build_is_offline_and_puts_its_private_bin_last_on_path() {
     assert_eq!(args[at + 1], root.to_string_lossy());
 
     // Not twice when the user passed it.
-    let cmd = build_command(&target, &root, tmp.path(), &[], &["--offline".into()]).unwrap();
+    let cmd = build_command(&target, &root, tmp.path(), &[], &["--offline".into()], None).unwrap();
     assert_eq!(cmd.get_args().filter(|a| *a == "--offline").count(), 1);
+}
+
+#[test]
+fn a_wrapper_runs_the_same_install_through_cargo_auditable() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = Project {
+        root: tmp.path().to_path_buf(),
+    };
+    let target = project.target_dir("t");
+    let root = project.install_root("t");
+    fs::create_dir_all(&target).unwrap();
+    let wrapper = target.join("stage1/bin/cargo-auditable");
+    let plain = build_command(&target, &root, tmp.path(), &[], &[], None).unwrap();
+    let wrapped = build_command(&target, &root, tmp.path(), &[], &[], Some(&wrapper)).unwrap();
+    assert_eq!(wrapped.get_program(), wrapper.as_os_str());
+    let args: Vec<_> = wrapped.get_args().collect();
+    assert_eq!(args[0], "auditable");
+    // The rest is the plain command's, word for word.
+    assert!(
+        args[1..]
+            .iter()
+            .eq(plain.get_args().collect::<Vec<_>>().iter())
+    );
+    let env = |cmd: &Command, key: &str| {
+        cmd.get_envs()
+            .find(|(k, _)| *k == key)
+            .and_then(|(_, v)| v.map(ToOwned::to_owned))
+    };
+    // cargo-auditable runs `$CARGO`, which is what we'd have run.
+    assert_eq!(env(&wrapped, "CARGO").as_deref(), Some(plain.get_program()));
+    for key in [
+        "GIT_ALLOW_PROTOCOL",
+        "CARGO_NET_GIT_FETCH_WITH_CLI",
+        "GIT_CEILING_DIRECTORIES",
+        "PATH",
+    ] {
+        assert_eq!(env(&wrapped, key), env(&plain, key), "{key}");
+    }
+}
+
+#[test]
+fn cargo_auditable_is_built_for_this_machine() {
+    let args: Vec<String> = [
+        "--profile",
+        "release",
+        "--target",
+        "x86_64-pc-windows-msvc",
+        "--locked",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(host_only(args), ["--profile", "release", "--locked"]);
 }
 
 #[test]
