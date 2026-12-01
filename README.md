@@ -19,6 +19,8 @@ cosign verify-blob install.sh --bundle install.sh.sigstore.json \
 sh install.sh
 ```
 
+`install.sh` is also listed in the release's `SHA256SUMS` and has a build provenance attestation. See [Verifying a release](docs/verifying-releases.md).
+
 Or download a binary for your platform from the [latest release](https://github.com/osseco/cargo-project-tools/releases/latest), check it, and put it on your `PATH`:
 
 ```bash
