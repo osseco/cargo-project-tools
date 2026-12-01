@@ -123,6 +123,12 @@ impl App {
 
     fn render_right(&mut self, frame: &mut Frame, area: Rect) {
         let warning = self.open.as_ref().and_then(|o| match &o.content {
+            OpenContent::Text { replaced, .. } if *replaced > 0 && o.diff.is_some() => {
+                Some(format!(
+                    " These changes have {replaced} characters that can't be shown as they are; \
+                 they're displayed as \\x.. or <U+..>."
+                ))
+            }
             OpenContent::Text { replaced, .. } if *replaced > 0 => Some(format!(
                 " This file has {replaced} characters that can't be shown as they are; they're \
                  displayed as \\x.. or <U+..>. It can't be edited here: Override writes a \
@@ -165,11 +171,12 @@ impl App {
             let text = match self.selected_item() {
                 Some(i) if self.items[i].kind == Kind::ProcMacro => {
                     "A proc macro: its whole crate runs in the compiler. Expand it in the tree \
-                     to read its files."
+                     to read its files; those it doesn't compile are marked (not built)."
                 }
                 Some(i) if self.items[i].kind == Kind::BuildDep => {
                     "A library that build scripts or proc macros run: its whole crate runs at \
-                     build time. Expand it in the tree to read its files."
+                     build time. Expand it in the tree to read its files; those it doesn't \
+                     compile are marked (not built)."
                 }
                 Some(_) => "Select a file in the tree to read it.",
                 None => "Select a piece of build-time code in the tree.",
@@ -207,7 +214,15 @@ impl App {
             Some(tool) => format!("{name} from {tool}"),
             None => name,
         };
-        let title = format!(" {} ({what}, {mode}) ", shown(&name));
+        let title = match &open.diff {
+            Some(version) => format!(
+                " {}@{}: changes since {} (view only) ",
+                shown(&item.package),
+                shown(&item.version),
+                shown(version)
+            ),
+            None => format!(" {} ({what}, {mode}) ", shown(&name)),
+        };
         let block = Block::bordered().title(title).border_style(border);
         match &mut open.content {
             OpenContent::Text { state, rows, .. } => {

@@ -2104,8 +2104,9 @@ pub fn review(
         },
         Approval::Ask { record } => Mode::Report { record },
     };
-    // Without a terminal, the list and records point at the old version to compare with.
-    if matches!(mode, Mode::Report { .. }) {
+    // The review screen shows the changes since the old version; without a terminal, the
+    // list and records point at it.
+    if matches!(mode, Mode::Report { .. } | Mode::Interactive { .. }) {
         previous::fetch(project, name, checkout, &mut items, offline)?;
     }
     let known = known_elsewhere(

@@ -222,7 +222,7 @@ fn compiled_in(bases: &[&Path]) -> Result<Option<BTreeSet<String>>> {
 
 /// The unified diff, file by file, of what the piece builds in `old` and now, then the
 /// changed files it doesn't build, by name.
-fn diff(item: &Item, old: &OldCopy) -> Result<String> {
+pub fn diff(item: &Item, old: &OldCopy) -> Result<String> {
     let changes = changes(item, old)?;
     let mut out = String::new();
     for rel in changes.built {

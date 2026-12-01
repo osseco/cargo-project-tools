@@ -1,6 +1,8 @@
 use super::*;
 
-use crate::review::tui::fixtures::{cargo_config, dir_script, proc_macro, root_script};
+use crate::review::tui::fixtures::{
+    cargo_config, changed_proc_macro, dir_script, proc_macro, root_script,
+};
 
 fn sample(dir: &Path) -> Vec<Node> {
     build(&[
@@ -74,7 +76,10 @@ fn names_and_link_targets_are_sanitized() {
     std::os::unix::fs::symlink("/etc/\x1b[2Jpasswd", item.location.join("link")).unwrap();
     let nodes = build(&[item]).unwrap();
     let labels: Vec<&str> = nodes.iter().map(|n| n.label.as_str()).collect();
-    assert!(labels.contains(&"evil<U+202E>sr.txt"), "{labels:?}");
+    assert!(
+        labels.contains(&"evil<U+202E>sr.txt  (not built)"),
+        "{labels:?}"
+    );
     #[cfg(unix)]
     assert!(
         labels.contains(&"link -> /etc/\\x1b[2Jpasswd"),
@@ -124,4 +129,47 @@ fn build_time_libraries_are_shown_as_whole_crates() {
     let labels: Vec<(usize, &str)> = nodes.iter().map(|n| (n.depth, n.label.as_str())).collect();
     assert_eq!(labels[..2], [(0, "build-dep"), (1, "syn@1.0.0")]);
     assert!(matches!(nodes[1].kind, NodeKind::ItemDir));
+}
+
+#[test]
+fn a_changed_crate_shows_its_changes_first_and_marks_what_is_not_built() {
+    let tmp = tempfile::tempdir().unwrap();
+    let nodes = build(&[changed_proc_macro(tmp.path(), "m")]).unwrap();
+    let labels: Vec<(usize, &str)> = nodes.iter().map(|n| (n.depth, n.label.as_str())).collect();
+    assert_eq!(
+        labels,
+        [
+            (0, "proc-macro"),
+            (1, "m@1.0.0"),
+            (2, "changes since 0.9.0"),
+            (2, "src/"),
+            (3, "lib.rs"),
+            (2, "tests/"),
+            (3, "t.rs  (not built)"),
+            (2, "Cargo.toml"),
+        ]
+    );
+    assert_eq!(nodes[2].kind, NodeKind::Diff);
+}
+
+#[test]
+fn a_changed_root_script_is_a_folder_of_its_changes_and_itself() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut script = root_script(tmp.path(), "a", "fn main() {}\n");
+    script.old = Some(crate::review::previous::OldCopy {
+        version: "0.9.0".into(),
+        base: tmp.path().join("previous/a"),
+    });
+    let nodes = build(&[script]).unwrap();
+    let labels: Vec<(usize, &str)> = nodes.iter().map(|n| (n.depth, n.label.as_str())).collect();
+    assert_eq!(
+        labels,
+        [
+            (0, "build-script"),
+            (1, "a@1.0.0 build.rs"),
+            (2, "changes since 0.9.0"),
+            (2, "build.rs  ← build script"),
+        ]
+    );
+    assert_eq!(nodes[1].kind, NodeKind::ItemDir);
 }

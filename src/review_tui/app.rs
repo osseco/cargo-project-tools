@@ -13,8 +13,9 @@ use super::Choice;
 use super::text::{self, Content, commented_copy, override_rel, read_content};
 use super::tree::{self, Node, NodeKind};
 use crate::highlight;
+use crate::review::previous;
 use crate::review::{Action, Item, Kind, Known, Pending};
-use crate::sanitize::{shown, shown_line};
+use crate::sanitize::{sanitize, shown, shown_line};
 use crate::source::registry::sha256_hex;
 
 /// The file in the editor.
@@ -25,6 +26,8 @@ pub(super) struct Open {
     /// The piece's own file, the one an override replaces.
     pub(super) own: bool,
     pub(super) showing_override: bool,
+    /// For the changes since an earlier version: that version.
+    pub(super) diff: Option<String>,
     /// The other tool whose override is shown, before it's copied here.
     pub(super) from: Option<String>,
     /// sha256 of the override file as loaded or last saved, to notice changes on disk.
@@ -462,6 +465,10 @@ impl App {
             .and_then(|a| RADIOS.iter().position(|r| *r == a))
             .unwrap_or(0);
         self.open = None;
+        if self.nodes[self.selected].kind == NodeKind::Diff {
+            self.open_diff();
+            return;
+        }
         let Some((item, upstream)) = self.file_of(self.selected) else {
             return;
         };
@@ -512,9 +519,46 @@ impl App {
             path,
             own,
             showing_override,
+            diff: None,
             from,
             on_disk,
             content,
+        });
+    }
+
+    /// Show the selected piece's changes since the version its entry was recorded for.
+    fn open_diff(&mut self) {
+        let Some(item) = self.selected_item() else {
+            return;
+        };
+        let Some(old) = self.items[item].old.clone() else {
+            return;
+        };
+        let text = match previous::diff(&self.items[item], &old) {
+            Ok(text) if text.is_empty() => "No changes in the files its hash covers.\n".into(),
+            Ok(text) => text,
+            Err(e) => {
+                self.warn(format!("{e:#}"));
+                return;
+            }
+        };
+        let (text, replaced) = sanitize(&text);
+        let state = Box::new(EditorState::new(Lines::from(text.as_str())));
+        let baseline = state.lines.to_string();
+        self.open = Some(Open {
+            item,
+            path: self.items[item].base.clone(),
+            own: false,
+            showing_override: false,
+            diff: Some(old.version),
+            from: None,
+            on_disk: None,
+            content: OpenContent::Text {
+                state,
+                baseline,
+                replaced,
+                rows: Vec::new(),
+            },
         });
     }
 
