@@ -65,6 +65,8 @@ Allowed `profile-settings` keys: `inherits`, `opt-level`, `debug`, `strip`, `lto
 
 Changing any of these makes `install` rebuild the tool.
 
+A tool named `cargo-auditable` is special: once it's added, every other tool is built with it, so its binaries carry their crate versions. See [Auditable binaries](how-it-works.md#auditable-binaries).
+
 ## sfw
 
 Package downloads (`add`, `update`, `install`, `audit`) can run through [Socket Firewall Free](https://docs.socket.dev/docs/socket-firewall-free), which blocks known malicious packages.

@@ -55,6 +55,22 @@ Commit `project-tools.toml`, `.project-tools/crates/` and `.project-tools/self-a
 
 The source of each tool is kept in `.project-tools/targets/<tool>/src`. A `.crate` is unpacked with its original file times, and a git tool already at its pinned commit is reset in place instead of cloned again (only a clone it made itself, recorded in `targets/<tool>/src.clone`). Vendored dependencies all get the same old file time, as they're copied afresh each time and build scripts watching them would otherwise run again. So with an unchanged build directory cargo finds nothing to rebuild and copies the binary it already has. [`verify --repair`](commands.md#verify) relies on that.
 
+### Auditable binaries
+
+Add [cargo-auditable](https://github.com/rust-secure-code/cargo-auditable) as a tool to embed in every other tool's binary the exact crate versions it was built from:
+
+```bash
+cargo project-tools add cargo-auditable
+```
+
+`install` and `check` then take cargo-auditable first, even when you name only other tools. It builds itself in two stages: a plain build into `targets/cargo-auditable/stage1`, whose binary then rebuilds it as `cargo auditable install`, always for this machine. Only that second binary goes to `bin`. Each other tool is built with a copy of `bin/cargo-auditable` in its build directory, checked against `cargo-auditable.sha256` first. That's still inside the sandbox. A tool's stamp includes cargo-auditable's version and lock, so adding, updating or removing it rebuilds every tool.
+
+Scanners read the embedded list without the lock:
+
+```bash
+cargo audit bin .project-tools/bin/<binary>
+```
+
 When build-time code changed since its entry was recorded, the version the entry names is fetched into `targets/<tool>/previous` to compare with: the `.crate` with that checksum (checked like any other), or a clone at that commit. It's only read, never built. This happens outside a terminal and for `review --diff`, not on the review screen or in `check`.
 
 ## Auditing

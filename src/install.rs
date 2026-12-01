@@ -182,6 +182,8 @@ pub struct Options<'a> {
     pub checksums: Checksums,
     /// The targets build-time code is reviewed for; all when `None`.
     pub targets: Option<&'a [String]>,
+    /// cargo-auditable, when it's a tool: the other tools are built with it.
+    pub auditable: Option<&'a Tool>,
 }
 
 /// Cargo only fingerprints files of path packages, so after an override or strip in vendored
@@ -381,6 +383,53 @@ fn stamp_key_on(
     registry_hash(parts.join("\0").as_bytes())
 }
 
+/// `key` for a tool built with cargo-auditable: its version and lock decide what gets
+/// embedded. Known before it's built, so what `check` prepares matches what `install`
+/// builds. Without it, the key stays as it was.
+fn wrapped_key(key: String, auditable: Option<&str>) -> String {
+    match auditable {
+        Some(id) => registry_hash(format!("{key}\0{AUDITABLE}\0{id}").as_bytes()),
+        None => key,
+    }
+}
+
+/// What identifies the cargo-auditable that builds the other tools.
+fn auditable_id(project: &Project, auditable: &Tool) -> Result<String> {
+    let lock_path = project.lock_path(AUDITABLE);
+    let lock = fs::read_to_string(&lock_path)
+        .with_context(|| format!("reading {}", lock_path.display()))?;
+    Ok(format!(
+        "{}\0{}",
+        auditable.version,
+        registry_hash(lock.as_bytes())
+    ))
+}
+
+/// Copy the installed cargo-auditable into `dir`, where the sandboxed build can run it, and
+/// check the copy against its recorded checksum.
+fn wrapper_in(project: &Project, dir: &Path) -> Result<PathBuf> {
+    let name = format!("{AUDITABLE}{}", std::env::consts::EXE_SUFFIX);
+    let recorded = checksum::read(project, AUDITABLE)
+        .ok()
+        .and_then(|bins| bins.into_iter().find(|(bin, _)| *bin == name))
+        .map(|(_, sha)| sha)
+        .with_context(|| {
+            format!("{AUDITABLE} isn't installed; run `cargo project-tools install {AUDITABLE}`")
+        })?;
+    if dir.exists() {
+        fs::remove_dir_all(dir).with_context(|| format!("removing {}", dir.display()))?;
+    }
+    copy_bins(&project.bin_dir(), dir, std::slice::from_ref(&name), true)?;
+    let wrapper = dir.join(&name);
+    if checksum::file_sha256(&wrapper)? != recorded {
+        bail!(
+            "{} doesn't match its checksum; run `cargo project-tools verify --repair {AUDITABLE}`",
+            project.bin_dir().join(&name).display()
+        );
+    }
+    Ok(wrapper)
+}
+
 fn read_stamp(path: &Path) -> Option<Stamp> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
@@ -573,13 +622,21 @@ fn install_one(
         cargo_args = host_only(cargo_args);
     }
     let review_digest = review::file_digest(project, name)?;
-    let key = stamp_key(
-        name,
-        tool,
-        &lock_text,
-        &review_digest,
-        &cargo_args,
-        opts.targets,
+    // cargo-auditable doesn't wrap its own build: it does that in two stages.
+    let auditable = match opts.auditable {
+        Some(a) if name != AUDITABLE => Some(auditable_id(project, a)?),
+        _ => None,
+    };
+    let key = wrapped_key(
+        stamp_key(
+            name,
+            tool,
+            &lock_text,
+            &review_digest,
+            &cargo_args,
+            opts.targets,
+        ),
+        auditable.as_deref(),
     );
     let target_dir = project.target_dir(name);
     let stamp_path = project.stamp_path(name);
@@ -722,13 +779,16 @@ fn install_one(
         return Ok(());
     }
     // `--auto-approve` may have just written the review file.
-    let key = stamp_key(
-        name,
-        tool,
-        &lock_text,
-        &review::file_digest(project, name)?,
-        &cargo_args,
-        opts.targets,
+    let key = wrapped_key(
+        stamp_key(
+            name,
+            tool,
+            &lock_text,
+            &review::file_digest(project, name)?,
+            &cargo_args,
+            opts.targets,
+        ),
+        auditable.as_deref(),
     );
 
     // The tracking key contains the source path, so binaries from an earlier install are
@@ -769,6 +829,10 @@ fn install_one(
             bail!("the plain build made no {}", wrapper.display());
         }
         say!("Rebuilding {name} {} with itself", tool.version);
+        build_into(&install_root, Some(&wrapper))?;
+    } else if auditable.is_some() {
+        let wrapper = wrapper_in(project, &target_dir.join("auditable"))?;
+        say!("Building {name} {} with {AUDITABLE}", tool.version);
         build_into(&install_root, Some(&wrapper))?;
     } else {
         build_into(&install_root, None)?;

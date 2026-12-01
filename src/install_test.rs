@@ -398,6 +398,7 @@ fn an_offline_install_needs_what_check_prepared() {
                 stage: Stage::Install,
                 checksums: Checksums::Write,
                 targets: None,
+                auditable: None,
             },
         )
         .map_err(|e| format!("{e:#}"))
@@ -419,6 +420,7 @@ fn an_offline_install_needs_what_check_prepared() {
                 stage: Stage::Install,
                 checksums: Checksums::Write,
                 targets: None,
+                auditable: None,
             },
         )
         .unwrap_err()
@@ -458,4 +460,79 @@ fn an_offline_install_needs_what_check_prepared() {
     .unwrap();
     let err = run(true);
     assert!(err.contains("check --force"), "{err}");
+}
+
+#[test]
+fn tools_built_with_cargo_auditable_have_their_own_key() {
+    let key = || stamp_key("t", &tool(), "lock", "", &[], None);
+    // Without it, stamps from before stay valid.
+    assert_eq!(wrapped_key(key(), None), key());
+    let with = wrapped_key(key(), Some("0.7.7\0lockhash"));
+    assert_ne!(with, key());
+    // Another version or lock of cargo-auditable rebuilds the tool.
+    assert_ne!(with, wrapped_key(key(), Some("0.7.8\0lockhash")));
+    assert_ne!(with, wrapped_key(key(), Some("0.7.7\0other")));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let project = Project {
+        root: tmp.path().to_path_buf(),
+    };
+    let lock = project.lock_path(AUDITABLE);
+    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    fs::write(&lock, "version = 4\n").unwrap();
+    let auditable = tool();
+    let id = auditable_id(&project, &auditable).unwrap();
+    fs::write(&lock, "version = 4\n# changed\n").unwrap();
+    assert_ne!(auditable_id(&project, &auditable).unwrap(), id);
+}
+
+#[test]
+fn the_wrapper_is_the_installed_cargo_auditable_and_matches_its_checksum() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = Project {
+        root: tmp.path().to_path_buf(),
+    };
+    let dir = project.target_dir("t").join("auditable");
+    let name = format!("{AUDITABLE}{}", std::env::consts::EXE_SUFFIX);
+    let err = format!("{:#}", wrapper_in(&project, &dir).unwrap_err());
+    assert!(err.contains("isn't installed"), "{err}");
+
+    let bin = project.bin_dir();
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join(&name), b"auditable").unwrap();
+    checksum::write(&project, AUDITABLE, std::slice::from_ref(&name)).unwrap();
+    let wrapper = wrapper_in(&project, &dir).unwrap();
+    assert_eq!(wrapper, dir.join(&name));
+    assert_eq!(fs::read(&wrapper).unwrap(), b"auditable");
+
+    // A binary that changed since it was installed isn't run.
+    fs::write(bin.join(&name), b"replaced").unwrap();
+    let err = format!("{:#}", wrapper_in(&project, &dir).unwrap_err());
+    assert!(err.contains("doesn't match its checksum"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_wrapper_is_never_a_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = Project {
+        root: tmp.path().to_path_buf(),
+    };
+    let bin = project.bin_dir();
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(tmp.path().join("elsewhere"), b"auditable").unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("elsewhere"), bin.join(AUDITABLE)).unwrap();
+    fs::write(
+        checksum::path(&project, AUDITABLE),
+        format!(
+            "{}  {AUDITABLE}\n",
+            checksum::file_sha256(&tmp.path().join("elsewhere")).unwrap()
+        ),
+    )
+    .unwrap();
+    let err = format!(
+        "{:#}",
+        wrapper_in(&project, &project.target_dir("t").join("auditable")).unwrap_err()
+    );
+    assert!(err.contains("isn't a regular file"), "{err}");
 }

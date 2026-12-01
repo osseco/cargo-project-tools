@@ -1112,6 +1112,7 @@ fn install(project: &Project, config: &Config, args: &InstallArgs) -> Result<()>
                 stage: install::Stage::Install,
                 checksums: install::Checksums::Write,
                 targets: config.targets_for(tool),
+                auditable: config.tool.get(install::AUDITABLE),
             },
         )?;
     }
@@ -1172,6 +1173,7 @@ fn check(project: &Project, config: &Config, args: &CheckArgs) -> Result<()> {
                 stage: install::Stage::Check,
                 checksums: install::Checksums::Write,
                 targets: config.targets_for(tool),
+                auditable: config.tool.get(install::AUDITABLE),
             },
         );
         if let Err(e) = checked {
@@ -1228,6 +1230,7 @@ fn review(project: &Project, config: &Config, args: &ReviewArgs) -> Result<()> {
                 },
                 checksums: install::Checksums::Write,
                 targets: config.targets_for(tool),
+                auditable: config.tool.get(install::AUDITABLE),
             },
         )?;
     }
@@ -1354,6 +1357,7 @@ fn verify(project: &Project, config: &Config, args: &VerifyArgs) -> Result<ExitC
                     stage: install::Stage::Install,
                     checksums: install::Checksums::Expect,
                     targets: config.targets_for(tool),
+                    auditable: config.tool.get(install::AUDITABLE),
                 },
             );
             match repaired {
