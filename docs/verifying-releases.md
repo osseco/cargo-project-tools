@@ -5,10 +5,10 @@ Every release asset carries a build provenance attestation and a cosign signatur
 ## What a release contains
 
 - A binary per platform (see [Getting started](getting-started.md#install)).
-- `SHA256SUMS` for the binaries.
+- `SHA256SUMS` for the binaries and `install.sh`.
 - CycloneDX and SPDX SBOMs.
 - `LICENSE-MIT` and `LICENSE-APACHE`.
-- `install.sh`, the first-install script (see [Getting started](getting-started.md#install)). It is signed with cosign but not listed in `SHA256SUMS` or attested.
+- `install.sh`, the first-install script (see [Getting started](getting-started.md#install)). Like the binaries, it's listed in `SHA256SUMS`, attested and signed. Releases from before it was listed only carry its cosign signature; check those with `cosign` below.
 - A `<asset>.sigstore.json` cosign bundle for every asset.
 
 Releases are immutable: an asset never changes after publishing.
@@ -19,7 +19,13 @@ Releases are immutable: an asset never changes after publishing.
 gh attestation verify cargo-project-tools-x86_64-unknown-linux-musl --repo osseco/cargo-project-tools
 ```
 
-The SBOM attestation uses the same command with `--predicate-type https://spdx.dev/Document/v2.3`.
+The same works for `install.sh`:
+
+```bash
+gh attestation verify install.sh --repo osseco/cargo-project-tools
+```
+
+The SBOM attestation uses the same command with `--predicate-type https://spdx.dev/Document/v2.3`. It covers the binaries only.
 
 ## cosign
 

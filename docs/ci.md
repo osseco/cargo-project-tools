@@ -40,12 +40,56 @@ jobs:
           key: tools-targets-${{ runner.os }}-${{ hashFiles('project-tools.toml', '.project-tools/crates/**') }}
           restore-keys: tools-targets-${{ runner.os }}-
 
-      - name: Install tools
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+
+      - name: Install cargo-project-tools
+        env:
+          VERSION: "5.6.1"
         run: |
-          cargo install --git https://github.com/osseco/cargo-project-tools --locked
-          cargo project-tools install
+          base="https://github.com/osseco/cargo-project-tools/releases/download/v$VERSION"
+          curl -fsSLO --proto '=https' "$base/install.sh"
+          curl -fsSLO --proto '=https' "$base/install.sh.sigstore.json"
+          cosign verify-blob install.sh --bundle install.sh.sigstore.json \
+            --certificate-identity https://github.com/osseco/cargo-project-tools/.github/workflows/release.yml@refs/heads/main \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          sh install.sh "$VERSION"
+          echo "$HOME/.cargo-project-tools/bin" >> "$GITHUB_PATH"
+
+      - name: Install tools
+        run: cargo project-tools install
 
       - run: echo "$GITHUB_WORKSPACE/.project-tools/bin" >> "$GITHUB_PATH"
+```
+
+cargo-project-tools comes from a release you pin, not from whatever `main` is when the job runs. `install.sh` is checked against its cosign signature before it runs, and it checks the binary the same way: against `SHA256SUMS` and its own signature. Move `VERSION` forward deliberately, like any other pinned tool. See [Verifying a release](verifying-releases.md).
+
+On a Windows runner, where `install.sh` doesn't run, check the binary yourself and put it on `PATH`:
+
+```yaml
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+
+      - name: Install cargo-project-tools
+        shell: pwsh
+        env:
+          VERSION: "5.6.1"
+        run: |
+          $asset = "cargo-project-tools-x86_64-pc-windows-msvc.exe"
+          $base = "https://github.com/osseco/cargo-project-tools/releases/download/v$env:VERSION"
+          $dir = Join-Path $env:RUNNER_TEMP "cargo-project-tools"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          foreach ($f in $asset, "$asset.sigstore.json", "SHA256SUMS") {
+            Invoke-WebRequest "$base/$f" -OutFile (Join-Path $dir $f)
+          }
+          $line = Select-String -Path (Join-Path $dir "SHA256SUMS") -Pattern (" " + [regex]::Escape($asset) + "$")
+          if (-not $line) { throw "SHA256SUMS does not list $asset" }
+          $expected = $line.Line.Split(" ")[0]
+          if ((Get-FileHash (Join-Path $dir $asset) -Algorithm SHA256).Hash -ne $expected) { throw "sha256 mismatch for $asset" }
+          cosign verify-blob (Join-Path $dir $asset) --bundle (Join-Path $dir "$asset.sigstore.json") `
+            --certificate-identity https://github.com/osseco/cargo-project-tools/.github/workflows/release.yml@refs/heads/main `
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          if ($LASTEXITCODE -ne 0) { throw "cosign could not verify $asset" }
+          Move-Item (Join-Path $dir $asset) (Join-Path $dir "cargo-project-tools.exe")
+          $dir >> $env:GITHUB_PATH
 ```
 
 The build directories are only restored when the bin cache isn't an exact hit, because only then can something need building. The keys hash everything in `.project-tools/crates`: the locks, and the [build review](build-review.md) decisions and overrides, which also decide whether a tool is rebuilt. Vendored sources are left out: `install` vendors them again on every build.
@@ -56,7 +100,7 @@ A restored bin cache vouches for itself: the stamp and checksums that let `insta
 
 ## Audit the locks
 
-Use a separate job that installs cargo-project-tools and runs `audit`. It needs no other tools and builds nothing. To find out which dependencies a tool builds, cargo downloads them once; the answer is kept in `.project-tools/bin/.stamps`, so caching `.project-tools/bin` as above saves those downloads on later runs. Caching `.project-tools/advisory-db` is optional: a cached copy is revalidated with its ETag, so an unchanged database isn't downloaded again.
+Use a separate job that installs cargo-project-tools, [as above](#install-the-tools), and runs `audit`. It needs no other tools and builds nothing. To find out which dependencies a tool builds, cargo downloads them once; the answer is kept in `.project-tools/bin/.stamps`, so caching `.project-tools/bin` as above saves those downloads on later runs. Caching `.project-tools/advisory-db` is optional: a cached copy is revalidated with its ETag, so an unchanged database isn't downloaded again.
 
 ```yaml
       - id: week
@@ -65,7 +109,7 @@ Use a separate job that installs cargo-project-tools and runs `audit`. It needs 
         with:
           path: .project-tools/advisory-db
           key: advisory-db-${{ steps.week.outputs.week }}
-      - run: cargo install --git https://github.com/osseco/cargo-project-tools --locked
+      # cosign-installer and "Install cargo-project-tools" as above
       - run: cargo project-tools audit
 ```
 

@@ -36,9 +36,9 @@ The version comes from the latest `vX.Y.Z` tag and the [Conventional Commits](ht
 
 A push to `main` that changes the product runs `release.yml`. When the version changed, the `publish` job (environment `release`) does four things:
 
-1. Stages the binaries for `aarch64-apple-darwin`, `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` and `x86_64-pc-windows-msvc`, plus `SHA256SUMS` and CycloneDX and SPDX SBOMs.
+1. Stages the binaries for `aarch64-apple-darwin`, `x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl` and `x86_64-pc-windows-msvc`, and `install.sh`, plus `SHA256SUMS` (binaries and `install.sh`) and CycloneDX and SPDX SBOMs.
 2. Signs every asset with cosign; each gets a `<asset>.sigstore.json` bundle.
-3. Attests build provenance and the SBOM for the binaries in `SHA256SUMS`.
+3. Attests build provenance for everything in `SHA256SUMS`, and the SBOM for the binaries.
 4. Creates a draft GitHub Release with every asset, then publishes it. Releases are immutable, so a broken release is fixed by the next version.
 
 Release runs go one at a time, and every push waits its turn (`concurrency.queue: max`, up to 100 waiting), so each push gets its own release rather than only the latest. GitHub doesn't guarantee the order. If a newer push's run goes first, it releases both pushes, and the older run finds no new commits and publishes nothing.

@@ -15,6 +15,8 @@ cosign verify-blob install.sh --bundle install.sh.sigstore.json \
 sh install.sh
 ```
 
+`install.sh` is also listed in the release's `SHA256SUMS` and has a build provenance attestation. See [Verifying a release](verifying-releases.md).
+
 It checks the binary the same way [`self-update`](commands.md#self-update) does, installs it as `~/.cargo-project-tools/bin/cargo-project-tools-X.Y.Z`, links `~/.cargo-project-tools/bin/cargo-project-tools` to it, and tells you how to put that folder on your `PATH`. `sh install.sh 1.2.0` installs a given version; `--repo owner/name` installs from a fork and records it in [`config.toml`](configuration.md#self-update-source).
 
 Or download a binary for your platform from the [latest release](https://github.com/osseco/cargo-project-tools/releases/latest), check it, and put it on your `PATH`:
