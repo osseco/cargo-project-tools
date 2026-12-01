@@ -161,6 +161,8 @@ A build script whose crate changed while the script and the files it pulls in di
 
 A changed piece also lists the version its entry was recorded for (`was 2.1.1+zstd.1.5.6  .project-tools/targets/…/previous/…`), fetched to compare with. `cargo project-tools review <tool> --diff` prints the difference of the files each changed piece's hash covers.
 
+A proc macro or `build-dep` covers its whole crate, but only some of it is compiled: the files its library pulls in from `Cargo.toml`'s `[lib].path` (or `src/lib.rs`) through `mod`, `#[path]` and `include!`-style macros, and `Cargo.toml` itself. The listing names the changed files among them, and counts the others (`changed in what it builds: src/expand.rs; 3 files it doesn't build`). `--diff` shows those files' changes first, then names the changed files it doesn't build, such as tests and examples, without their content. When the files can't be worked out for sure, every file counts as built.
+
 A piece another tool already records is listed with that tool's decision (`reviewed for <tool>: strip`), and its printed entry uses it. For an override, the entry also says which file to copy.
 
 After reviewing, run `review` with `--auto-approve`. New and pending pieces are recorded as `approve`. A changed piece keeps its action and file, and its entry is updated in place, so comments next to it stay. Entries that no longer match anything are removed, for example after you narrow `targets`. Without the flag they're only reported. `install --auto-approve` reviews even when the tool is up to date.

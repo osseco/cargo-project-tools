@@ -288,3 +288,90 @@ fn include_loops_end() {
     assert_eq!(whole, None);
     assert_eq!(files, ["a.rs", "b.rs"]);
 }
+
+/// What `compiled` finds, relative to the package.
+fn compiled_in(pkg: &Path) -> (Vec<String>, Option<String>) {
+    let pulled = compiled(pkg);
+    let files = pulled
+        .files
+        .iter()
+        .map(|f| {
+            f.strip_prefix(pkg)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
+        .collect();
+    (files, pulled.whole_package)
+}
+
+#[test]
+fn a_library_compiles_its_manifest_root_and_modules() {
+    let pkg = package(&[
+        ("Cargo.toml", "[package]\nname = \"m\"\n"),
+        (
+            "src/lib.rs",
+            "#![doc = include_str!(\"../README.md\")]\nmod parse;",
+        ),
+        ("src/parse.rs", ""),
+        ("README.md", ""),
+        ("tests/t.rs", ""),
+        ("benches/b.rs", ""),
+    ]);
+    assert_eq!(
+        compiled_in(pkg.path()),
+        (
+            vec![
+                "Cargo.toml".to_string(),
+                "README.md".to_string(),
+                "src/lib.rs".to_string(),
+                "src/parse.rs".to_string(),
+            ],
+            None
+        )
+    );
+}
+
+#[test]
+fn a_library_path_in_the_manifest_is_its_root() {
+    let pkg = package(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"m\"\n[lib]\nproc-macro = true\npath = \"macro.rs\"\n",
+        ),
+        ("macro.rs", ""),
+        ("src/lib.rs", ""),
+    ]);
+    assert_eq!(
+        compiled_in(pkg.path()),
+        (vec!["Cargo.toml".to_string(), "macro.rs".to_string()], None)
+    );
+}
+
+#[test]
+fn a_library_that_cannot_be_followed_is_the_whole_package() {
+    for (manifest, lib, why) in [
+        ("[package]\nname = \"m\"\n", None, "isn't there"),
+        ("[lib]\npath = 1\n", Some(""), "isn't a string"),
+        ("not toml [", Some(""), "parsing"),
+        (
+            "[package]\nname = \"m\"\n",
+            Some("const X: &str = include_str!(\"../../x\");"),
+            "outside its package",
+        ),
+        (
+            "[package]\nname = \"m\"\n",
+            Some("macro_rules! m { () => { mod x; } }"),
+            "can't be followed",
+        ),
+    ] {
+        let mut files = vec![("pkg/Cargo.toml", manifest), ("x", "")];
+        if let Some(lib) = lib {
+            files.push(("pkg/src/lib.rs", lib));
+        }
+        let tmp = package(&files);
+        let (_, whole) = compiled_in(&tmp.path().join("pkg"));
+        let whole = whole.unwrap_or_else(|| panic!("followed: {manifest} {lib:?}"));
+        assert!(whole.contains(why), "{why}: {whole}");
+    }
+}

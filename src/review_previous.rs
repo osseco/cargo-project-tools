@@ -167,8 +167,18 @@ pub fn print_diffs(name: &str, items: &[Item]) -> Result<()> {
     Ok(())
 }
 
-/// The unified diff, file by file, of what the piece's hash covers in `old` and now.
-fn diff(item: &Item, old: &OldCopy) -> Result<String> {
+/// The files, relative to the package, that differ between what the piece's hash covers in
+/// `old` and now.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// What's compiled or run: for a whole crate, the files its library compiles, in either
+    /// version; everything for other pieces.
+    pub built: Vec<String>,
+    /// The rest of a whole crate, such as its tests and examples.
+    pub not_built: Vec<String>,
+}
+
+pub fn changes(item: &Item, old: &OldCopy) -> Result<Changes> {
     let mut paths = covered(item.kind, &item.base, &item.location, &item.pulled)?;
     let old_location = old.location(item);
     let old_pulled = match item.kind {
@@ -176,13 +186,48 @@ fn diff(item: &Item, old: &OldCopy) -> Result<String> {
         _ => Default::default(),
     };
     paths.extend(covered(item.kind, &old.base, &old_location, &old_pulled)?);
-    let mut out = String::new();
+    let built = if item.kind.whole_crate() {
+        compiled_in(&[&item.base, &old.base])?
+    } else {
+        None
+    };
+    let mut out = Changes::default();
     for rel in paths {
-        let before = read(&old.base.join(&rel))?;
-        let after = read(&item.base.join(&rel))?;
-        if before == after {
+        if read(&old.base.join(&rel))? == read(&item.base.join(&rel))? {
             continue;
         }
+        match &built {
+            Some(b) if !b.contains(&rel) => out.not_built.push(rel),
+            _ => out.built.push(rel),
+        }
+    }
+    Ok(out)
+}
+
+/// What the libraries in `bases` compile, relative to each; `None` when one can't be told,
+/// which counts everything as built.
+fn compiled_in(bases: &[&Path]) -> Result<Option<BTreeSet<String>>> {
+    let mut out = BTreeSet::new();
+    for base in bases {
+        let pulled = build_files::compiled(base);
+        if pulled.whole_package.is_some() {
+            return Ok(None);
+        }
+        for f in &pulled.files {
+            out.insert(slash(f.strip_prefix(base)?));
+        }
+    }
+    Ok(Some(out))
+}
+
+/// The unified diff, file by file, of what the piece builds in `old` and now, then the
+/// changed files it doesn't build, by name.
+fn diff(item: &Item, old: &OldCopy) -> Result<String> {
+    let changes = changes(item, old)?;
+    let mut out = String::new();
+    for rel in changes.built {
+        let before = read(&old.base.join(&rel))?;
+        let after = read(&item.base.join(&rel))?;
         let (Ok(a), Ok(b)) = (
             String::from_utf8(before.clone().unwrap_or_default()),
             String::from_utf8(after.clone().unwrap_or_default()),
@@ -198,6 +243,9 @@ fn diff(item: &Item, old: &OldCopy) -> Result<String> {
                 .header(&a_name, &b_name)
                 .to_string(),
         );
+    }
+    for rel in changes.not_built {
+        out.push_str(&format!("Not built: {rel} differs\n"));
     }
     Ok(out)
 }

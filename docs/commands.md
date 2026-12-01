@@ -193,7 +193,7 @@ Runs each selected tool's [build review](build-review.md) as `install` would, th
 | `--strip <spec>` | Record the pending build script (or cargo config) as `strip`, as for `--approve` |
 | `--override <spec>` | Record the pending build script (or cargo config) as `override`, with the file already at `overrides/<package>/<path>` (`overrides/cargo-config/<path>`) in the tool's crate directory, as for `--approve` |
 | `--from <file>` | Carry over the decisions in another `build-review.toml` (another branch's, say) for pieces with exactly the same kind, package, path, hash and crate. Overrides and pieces two files decide differently aren't carried over. Repeatable |
-| `--diff` | Show how each changed piece differs from the version its entry was recorded for, as a unified diff of the files its hash covers, and record nothing |
+| `--diff` | Show how each changed piece differs from the version its entry was recorded for, as a unified diff of the files its hash covers, and record nothing. For a proc macro or `build-dep`, the files its library compiles come first, and the other changed files are only named ([details](build-review.md#approving)) |
 | `--offline` | Vendor without the network |
 | `--config <value>` | Extra cargo `--config` values, as for `install` |
 

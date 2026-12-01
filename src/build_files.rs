@@ -1,6 +1,8 @@
 //! The files a build script pulls in besides itself: its modules (`mod`, `#[path]`) and
 //! what it includes (`include!`, `include_str!`, `include_bytes!`), followed through those
-//! files too. When that can't be worked out for sure, the answer is the whole package.
+//! files too. When that can't be worked out for sure, the answer is the whole package. The
+//! same walk from a library's root gives the files a proc macro or build-time library
+//! compiles.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -12,10 +14,10 @@ use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::{Expr, Lit, Meta, Token};
 
-/// What a build script pulls in.
+/// What a build script pulls in, or what a library compiles.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Pulled {
-    /// Files besides the script, inside its package, sorted.
+    /// Files besides the script (for a library, all of them), inside its package, sorted.
     pub files: Vec<PathBuf>,
     /// Why the whole package has to be covered instead, when it has to.
     pub whole_package: Option<String>,
@@ -24,6 +26,60 @@ pub struct Pulled {
 /// Find what the build script `script` in the package at `pkg_dir` pulls in. Fails for a
 /// file outside the package and for links.
 pub fn find(pkg_dir: &Path, script: &Path) -> Result<Pulled> {
+    let (script, mut finder) = walk(pkg_dir, script)?;
+    finder.files.remove(&script);
+    Ok(Pulled {
+        files: finder.files.into_iter().collect(),
+        whole_package: finder.whole,
+    })
+}
+
+/// The files the library of the package at `pkg_dir` compiles: its manifest, its root file
+/// and what that pulls in. A file it reads outside the package, a link, or a library root
+/// that can't be found makes it the whole package instead.
+pub fn compiled(pkg_dir: &Path) -> Pulled {
+    let whole = |why: String| Pulled {
+        files: Vec::new(),
+        whole_package: Some(why),
+    };
+    let root = match lib_root(pkg_dir) {
+        Ok(root) => root,
+        Err(e) => return whole(format!("{e:#}")),
+    };
+    match walk(pkg_dir, &root) {
+        Ok((_, mut finder)) => {
+            finder.files.insert(pkg_dir.join("Cargo.toml"));
+            Pulled {
+                files: finder.files.into_iter().collect(),
+                whole_package: finder.whole,
+            }
+        }
+        Err(e) => whole(format!("{e:#}")),
+    }
+}
+
+/// The library's root file: `[lib].path` in the manifest, else `src/lib.rs`.
+fn lib_root(pkg_dir: &Path) -> Result<PathBuf> {
+    let manifest = pkg_dir.join("Cargo.toml");
+    let text =
+        fs::read_to_string(&manifest).with_context(|| format!("reading {}", manifest.display()))?;
+    let doc: toml::Table = text
+        .parse()
+        .with_context(|| format!("parsing {}", manifest.display()))?;
+    let path = match doc.get("lib").and_then(|l| l.get("path")) {
+        Some(toml::Value::String(p)) => p.as_str(),
+        Some(_) => bail!("Cargo.toml has a `[lib].path` that isn't a string"),
+        None => "src/lib.rs",
+    };
+    let root = pkg_dir.join(path);
+    if !root.is_file() {
+        bail!("the library's root {path} isn't there");
+    }
+    Ok(root)
+}
+
+/// Walk from the crate root `root`: its modules and includes, and theirs in turn.
+fn walk(pkg_dir: &Path, root: &Path) -> Result<(PathBuf, Finder)> {
     let mut finder = Finder {
         pkg_dir: pkg_dir.to_path_buf(),
         real_pkg: pkg_dir
@@ -33,16 +89,10 @@ pub fn find(pkg_dir: &Path, script: &Path) -> Result<Pulled> {
         seen: BTreeSet::new(),
         whole: None,
     };
-    let dir = script
-        .parent()
-        .context("build script without a directory")?;
-    let script = finder.check(script)?;
-    finder.source(&script, dir, false)?;
-    finder.files.remove(&script);
-    Ok(Pulled {
-        files: finder.files.into_iter().collect(),
-        whole_package: finder.whole,
-    })
+    let dir = root.parent().context("crate root without a directory")?;
+    let root = finder.check(root)?;
+    finder.source(&root, dir, false)?;
+    Ok((root, finder))
 }
 
 struct Finder {
@@ -96,16 +146,13 @@ impl Finder {
             .canonicalize()
             .with_context(|| format!("reading {}", path.display()))?;
         let Ok(rel) = real.strip_prefix(&self.real_pkg) else {
-            bail!(
-                "the build script reads {}, outside its package",
-                path.display()
-            );
+            bail!("it reads {}, outside its package", path.display());
         };
         if rel
             .components()
             .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
         {
-            bail!("the build script reads {}, inside .git", path.display());
+            bail!("it reads {}, inside .git", path.display());
         }
         Ok(self.pkg_dir.join(rel))
     }
