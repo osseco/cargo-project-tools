@@ -226,6 +226,8 @@ fn the_summary_says_whether_anything_was_audited() {
         warnings: None,
         pending_reviews: 0,
         missing_targets: 0,
+        advisory_db_commit: None,
+        advisory_db_updated_at: None,
     };
     assert_eq!(
         line(&summary),
@@ -238,10 +240,27 @@ fn the_summary_says_whether_anything_was_audited() {
         warnings: Some(0),
         pending_reviews: 0,
         missing_targets: 0,
+        advisory_db_commit: None,
+        advisory_db_updated_at: None,
     };
     assert_eq!(
         line(&summary),
         r#"{"version":1,"kind":"summary","ok":false,"audited":true,"vulnerabilities":1,"warnings":0,"pending_reviews":0,"missing_targets":0}"#
+    );
+    // The advisory database the audit read.
+    let summary = Record::Summary {
+        ok: true,
+        audited: true,
+        vulnerabilities: Some(0),
+        warnings: Some(0),
+        pending_reviews: 0,
+        missing_targets: 0,
+        advisory_db_commit: Some("0123456789abcdef0123456789abcdef01234567".into()),
+        advisory_db_updated_at: Some("2026-11-30T08:15:00Z".into()),
+    };
+    assert_eq!(
+        line(&summary),
+        r#"{"version":1,"kind":"summary","ok":true,"audited":true,"vulnerabilities":0,"warnings":0,"pending_reviews":0,"missing_targets":0,"advisory_db_commit":"0123456789abcdef0123456789abcdef01234567","advisory_db_updated_at":"2026-11-30T08:15:00Z"}"#
     );
 }
 

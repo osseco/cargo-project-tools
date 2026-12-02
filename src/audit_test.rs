@@ -199,6 +199,13 @@ fn civil_dates() {
     assert_eq!(civil_from_days(19_782), (2024, 2, 29));
 }
 
+#[test]
+fn rfc3339_times() {
+    assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
+    assert_eq!(rfc3339(1_709_164_800 + 3_723), "2024-02-29T01:02:03Z");
+    assert_eq!(rfc3339(1_704_067_199), "2023-12-31T23:59:59Z");
+}
+
 fn entry(name: &str, vers: &str, yanked: bool) -> registry::IndexEntry {
     registry::IndexEntry {
         name: name.into(),

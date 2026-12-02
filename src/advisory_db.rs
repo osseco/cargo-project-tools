@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::net::{self, Fetched};
-use crate::output::say;
+use crate::output::{self, say};
 use crate::source::registry;
 
 /// A `git archive` of the default branch. codeload answers `If-None-Match` with 304.
@@ -102,6 +102,10 @@ fn ensure_with(
     }
     if let Some(state) = read_state(path) {
         say!("advisory-db: {}", describe(&state, now));
+        output::advisory_db(
+            state.commit.clone(),
+            state.updated_at.map(crate::audit::rfc3339),
+        );
     }
     match fetched {
         Some(db) => Ok(db),
