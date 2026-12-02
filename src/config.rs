@@ -169,6 +169,9 @@ pub struct Tool {
     pub build: Option<Build>,
     /// Replaces `[settings].targets` for this tool.
     pub targets: Option<Vec<String>>,
+    /// Version requirements that replace the tool's own on its dependencies, by package name.
+    #[serde(default)]
+    pub dependency_overrides: BTreeMap<String, String>,
 }
 
 impl Build {
@@ -246,6 +249,7 @@ impl Config {
             if let Some(url) = &tool.git {
                 ensure_https(url)?;
             }
+            validate_overrides(&tool.dependency_overrides, name)?;
         }
         Ok(config)
     }
@@ -291,6 +295,21 @@ pub fn validate_tool_name(name: &str) -> Result<()> {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if !valid {
         bail!("`{name}` is not a valid crate name");
+    }
+    Ok(())
+}
+
+/// Each override names a crate and gives a version requirement cargo can read.
+fn validate_overrides(overrides: &BTreeMap<String, String>, tool: &str) -> Result<()> {
+    let context = format!("[tool.{tool}.dependency-overrides]");
+    for (dep, req) in overrides {
+        validate_tool_name(dep).with_context(|| context.clone())?;
+        if req.trim().is_empty() || req.trim_start().starts_with('-') {
+            bail!("{context}: `{dep}` needs a version requirement, got `{req}`");
+        }
+        semver::VersionReq::parse(req).with_context(|| {
+            format!("{context}: `{dep} = \"{req}\"` isn't a version requirement")
+        })?;
     }
     Ok(())
 }

@@ -111,7 +111,7 @@ pub fn built_packages(
     if let Some(built) = read_cached(&cache, &key, name) {
         return Ok(built);
     }
-    let scratch = source::scratch(project, name, &Origin::of(tool))?;
+    let scratch = source::scratch(project, name, &Origin::of(tool), &tool.dependency_overrides)?;
     scratch.put_lock(&lock_path)?;
     let built = tree(&scratch.manifest_path(), selection, &[], offline, name)?;
     write_cached(&cache, &key, &built)?;

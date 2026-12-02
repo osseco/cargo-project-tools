@@ -62,8 +62,28 @@ Allowed `profile-settings` keys: `inherits`, `opt-level`, `debug`, `strip`, `lto
 | `bins` | Binaries to install (default: all) |
 | `targets` | Replaces [`[settings].targets`](#targets) for this tool |
 | `build` | A `[build]` table for this tool only; its keys override the global ones |
+| `dependency-overrides` | Version requirements that replace the tool's own on its dependencies. See [dependency-overrides](#dependency-overrides) |
 
 Changing any of these makes `install` rebuild the tool.
+
+### dependency-overrides
+
+A tool can pin a dependency so tightly that no lock gets past a vulnerable version, for example `zip = "=2.4.0"`, and `update` can't move it. Replace that requirement on your side until the tool's maintainer does:
+
+```toml
+[tool.cargo-example.dependency-overrides]
+zip = "=2.4.1"               # package name = version requirement
+```
+
+Then move the lock with `cargo project-tools update cargo-example zip`.
+
+- Every command that reads a configured tool's manifest applies it the same way: `update`, `inspect`, `audit`, `review`, `check`, `install` and `verify --repair`. The tool's `Cargo.toml` is edited in its checkout under `.project-tools/targets`, never in your project. `add` comes first, so add the override after it.
+- It replaces the requirement everywhere the tool's package lists the dependency: normal, build and dev dependencies, `[target.*]` tables, and renamed entries by their `package`. A dependency inherited with `workspace = true` is replaced in the workspace's `[workspace.dependencies]`, so for the whole workspace.
+- It fails when the tool doesn't depend on that package, or takes it from git or a path, with no version to replace. A new release that drops the dependency fails the same way: remove the override.
+- `install` still passes `--locked`, so a lock that doesn't fit the overridden requirement is refused until you `update`. The build review is unchanged: the override changes which versions fit, not what code is reviewed.
+- Adding, changing or removing an override rebuilds the tool. `install` names the overrides when it builds, in a note and in the `built` [JSON record](commands.md#json-output).
+
+The new requirement is yours to vouch for: it builds the tool with versions its maintainer didn't pick. Remove it once a release of the tool allows the fixed version.
 
 A tool named `cargo-auditable` is special: once it's added, every other tool is built with it, so its binaries carry their crate versions. See [Auditable binaries](how-it-works.md#auditable-binaries).
 

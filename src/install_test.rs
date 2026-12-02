@@ -536,3 +536,16 @@ fn the_wrapper_is_never_a_link() {
     );
     assert!(err.contains("isn't a regular file"), "{err}");
 }
+
+#[test]
+fn stamp_depends_on_dependency_overrides() {
+    let args = cargo_args(&tool(), &Build::default(), &install_args(&[]));
+    let key = |t: &Tool| stamp_key("t", t, "lock", "", &args, None);
+    let with = |req: &str| {
+        let mut t = tool();
+        t.dependency_overrides.insert("dep".into(), req.into());
+        t
+    };
+    assert_ne!(key(&tool()), key(&with("=1.0.1")));
+    assert_ne!(key(&with("=1.0.1")), key(&with("=1.0.2")));
+}

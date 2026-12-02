@@ -232,7 +232,8 @@ fn add(project: &Project, config: &Config, args: AddArgs) -> Result<()> {
         );
     }
     let origin = origin_of(req, &args.source)?;
-    let checkout = source::checkout(project, name, &origin, review_dest(project, name))?;
+    let none = source::Overrides::new();
+    let checkout = source::checkout(project, name, &origin, &none, review_dest(project, name))?;
     let (lock_text, start) =
         lock::shipped_or_generated(&checkout.manifest_path(), &checkout.lock_path(), &[])?;
     let kind = match start {
@@ -244,7 +245,8 @@ fn add(project: &Project, config: &Config, args: AddArgs) -> Result<()> {
     let (checkout, features, default_features, lock_text) = if args.interactive {
         let mover: setup_tui::Mover = Box::new(|to| {
             let origin = moved_to(&origin, to);
-            let checkout = source::checkout(project, name, &origin, review_dest(project, name))?;
+            let checkout =
+                source::checkout(project, name, &origin, &none, review_dest(project, name))?;
             lock::shipped_or_generated(&checkout.manifest_path(), &checkout.lock_path(), &[])?;
             Ok(checkout)
         });
@@ -377,7 +379,13 @@ fn inspect(project: &Project, config: &Config, args: InspectArgs) -> Result<()> 
             let ours = lock::load(&project.lock_path(name))?;
             lock::check_root(&ours, name, &tool.version)?;
             let origin = Origin::of(tool);
-            let checkout = source::checkout(project, name, &origin, inspect_dest(project, name))?;
+            let checkout = source::checkout(
+                project,
+                name,
+                &origin,
+                &tool.dependency_overrides,
+                inspect_dest(project, name),
+            )?;
             checkout.put_lock(&project.lock_path(name))?;
             let (features, default_features) =
                 if args.features.is_empty() && !args.no_default_features {
@@ -398,7 +406,13 @@ fn inspect(project: &Project, config: &Config, args: InspectArgs) -> Result<()> 
                 say!("note: {name} is configured; inspecting the given version or source instead");
             }
             let origin = origin_of(req, &args.source)?;
-            let checkout = source::checkout(project, name, &origin, inspect_dest(project, name))?;
+            let checkout = source::checkout(
+                project,
+                name,
+                &origin,
+                &source::Overrides::new(),
+                inspect_dest(project, name),
+            )?;
             let (lock_text, _) =
                 lock::shipped_or_generated(&checkout.manifest_path(), &checkout.lock_path(), &[])?;
             lock::check_root(&lock::parse(&lock_text)?, name, &checkout.version)?;
@@ -560,10 +574,17 @@ fn update_interactive(project: &Project, config: &Config, args: UpdateArgs) -> R
     let ours = lock::load(&ours_path)?;
     lock::check_root(&ours, name, &tool.version)?;
     let origin = Origin::of(tool);
-    let checkout = source::checkout(project, name, &origin, review_dest(project, name))?;
+    let overrides = &tool.dependency_overrides;
+    let checkout = source::checkout(
+        project,
+        name,
+        &origin,
+        overrides,
+        review_dest(project, name),
+    )?;
     checkout.put_lock(&ours_path)?;
     let mover: setup_tui::Mover =
-        Box::new(|to| move_tool(project, name, &moved_to(&origin, to), &ours));
+        Box::new(|to| move_tool(project, name, &moved_to(&origin, to), overrides, &ours));
     let start = Start {
         features: &tool.features,
         default_features: tool.default_features != Some(false),
@@ -703,9 +724,10 @@ fn move_tool(
     project: &Project,
     name: &str,
     origin: &Origin,
+    overrides: &source::Overrides,
     ours: &cargo_lock::Lockfile,
 ) -> Result<source::Checkout> {
-    let checkout = source::checkout(project, name, origin, review_dest(project, name))?;
+    let checkout = source::checkout(project, name, origin, overrides, review_dest(project, name))?;
     let manifest = checkout.manifest_path();
     let lock_path = checkout.lock_path();
 
@@ -770,10 +792,15 @@ fn update(project: &Project, config: &Config, args: UpdateArgs) -> Result<()> {
     let moved = moved_origin(tool, args.version.as_deref(), args.latest)?;
     // A full checkout rather than a scratch project: the review needs the real build scripts.
     let checkout = match &moved {
-        Some(origin) => move_tool(project, name, origin, &ours)?,
+        Some(origin) => move_tool(project, name, origin, &tool.dependency_overrides, &ours)?,
         None => {
-            let checkout =
-                source::checkout(project, name, &Origin::of(tool), review_dest(project, name))?;
+            let checkout = source::checkout(
+                project,
+                name,
+                &Origin::of(tool),
+                &tool.dependency_overrides,
+                review_dest(project, name),
+            )?;
             checkout.put_lock(&ours_path)?;
             checkout
         }
