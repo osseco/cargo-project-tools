@@ -44,7 +44,7 @@ jobs:
 
       - name: Install cargo-project-tools
         env:
-          VERSION: "5.6.1"
+          VERSION: "5.9.0"
         run: |
           base="https://github.com/osseco/cargo-project-tools/releases/download/v$VERSION"
           curl -fsSLO --proto '=https' "$base/install.sh"
@@ -71,7 +71,7 @@ On a Windows runner, where `install.sh` doesn't run, check the binary yourself a
       - name: Install cargo-project-tools
         shell: pwsh
         env:
-          VERSION: "5.6.1"
+          VERSION: "5.9.0"
         run: |
           $asset = "cargo-project-tools-x86_64-pc-windows-msvc.exe"
           $base = "https://github.com/osseco/cargo-project-tools/releases/download/v$env:VERSION"
