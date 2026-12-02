@@ -1,6 +1,7 @@
 //! The review screen's tree: the kinds of build-time code, the pending pieces of each, and
 //! their files.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,6 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 use super::text::Warn;
+use crate::build_files;
 use crate::review::{Item, Kind};
 use crate::sanitize::shown;
 
@@ -21,6 +23,8 @@ pub(super) enum NodeKind {
     Dir,
     File(PathBuf),
     Link,
+    /// The changes since the version the piece's entry was recorded for.
+    Diff,
 }
 
 #[derive(Debug, Clone)]
@@ -78,6 +82,31 @@ pub(super) fn build(items: &[Item]) -> Result<Vec<Node>> {
                 Kind::CargoConfig => None,
             };
             match dir {
+                // A single file with changes to show: a folder of the two.
+                None if item.old.is_some() => {
+                    nodes.push(Node {
+                        depth: 1,
+                        label,
+                        item: Some(idx),
+                        kind: NodeKind::ItemDir,
+                        expanded: false,
+                        warn: Warn::of(&item.location),
+                    });
+                    nodes.push(diff_node(idx, item));
+                    let name = shown(&item.path);
+                    let name = match item.kind {
+                        Kind::BuildScript => format!("{name}  ← build script"),
+                        _ => name,
+                    };
+                    nodes.push(Node {
+                        depth: 2,
+                        label: name,
+                        item: Some(idx),
+                        kind: NodeKind::File(item.location.clone()),
+                        expanded: false,
+                        warn: Warn::of(&item.location),
+                    });
+                }
                 None => nodes.push(Node {
                     depth: 1,
                     label,
@@ -96,7 +125,11 @@ pub(super) fn build(items: &[Item]) -> Result<Vec<Node>> {
                         expanded: false,
                         warn: Warn::None,
                     });
-                    walk(dir, 2, idx, item, &mut nodes)?;
+                    if item.old.is_some() {
+                        nodes.push(diff_node(idx, item));
+                    }
+                    let built = built_files(item);
+                    walk(dir, 2, idx, item, built.as_ref(), &mut nodes)?;
                     if item.kind == Kind::BuildScript {
                         nodes[at].warn = Warn::of(&item.location);
                     }
@@ -124,8 +157,11 @@ fn pulling_script(
         expanded: false,
         warn: Warn::of(&item.location),
     });
+    if item.old.is_some() {
+        nodes.push(diff_node(idx, item));
+    }
     if item.pulled.whole_package.is_some() {
-        return walk(&item.base, 2, idx, item, nodes);
+        return walk(&item.base, 2, idx, item, None, nodes);
     }
     let file = |path: &Path, label: String| Node {
         depth: 2,
@@ -136,7 +172,7 @@ fn pulling_script(
         warn: Warn::of(path),
     };
     match script_dir {
-        Some(dir) => walk(dir, 2, idx, item, nodes)?,
+        Some(dir) => walk(dir, 2, idx, item, None, nodes)?,
         None => {
             let name = shown(&item.path);
             nodes.push(file(&item.location, format!("{name}  ← build script")));
@@ -149,7 +185,44 @@ fn pulling_script(
     Ok(())
 }
 
-fn walk(dir: &Path, depth: usize, idx: usize, item: &Item, nodes: &mut Vec<Node>) -> Result<()> {
+/// The first node under a changed piece: its changes since the version it was recorded for.
+fn diff_node(idx: usize, item: &Item) -> Node {
+    let version = item
+        .old
+        .as_ref()
+        .map_or(String::new(), |o| shown(&o.version));
+    Node {
+        depth: 2,
+        label: format!("changes since {version}"),
+        item: Some(idx),
+        kind: NodeKind::Diff,
+        expanded: false,
+        warn: Warn::None,
+    }
+}
+
+/// For a whole crate, the files its library compiles; `None` when that can't be told, or
+/// for other pieces, which mark nothing as not built.
+fn built_files(item: &Item) -> Option<BTreeSet<PathBuf>> {
+    if !item.kind.whole_crate() {
+        return None;
+    }
+    let pulled = build_files::compiled(&item.base);
+    match pulled.whole_package {
+        Some(_) => None,
+        None => Some(pulled.files.into_iter().collect()),
+    }
+}
+
+/// The nodes for what's in `dir`. A file not in `built`, when given, is marked as not built.
+fn walk(
+    dir: &Path,
+    depth: usize,
+    idx: usize,
+    item: &Item,
+    built: Option<&BTreeSet<PathBuf>>,
+    nodes: &mut Vec<Node>,
+) -> Result<()> {
     let mut entries = fs::read_dir(dir)
         .with_context(|| format!("reading {}", dir.display()))?
         .collect::<io::Result<Vec<_>>>()?;
@@ -178,11 +251,13 @@ fn walk(dir: &Path, depth: usize, idx: usize, item: &Item, nodes: &mut Vec<Node>
             // As hashed: a vendored package's `.git` is part of it.
             if item.vendored || entry.file_name() != ".git" {
                 nodes.push(node(format!("{name}/"), NodeKind::Dir, Warn::None));
-                walk(&path, depth + 1, idx, item, nodes)?;
+                walk(&path, depth + 1, idx, item, built, nodes)?;
             }
         } else {
             let label = if path == item.location {
                 format!("{name}  ← build script")
+            } else if built.is_some_and(|b| !b.contains(&path)) {
+                format!("{name}  (not built)")
             } else {
                 name
             };

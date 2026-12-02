@@ -96,7 +96,7 @@ When something isn't recorded and both input and output are a terminal, `add`, `
 
 | Part | What it does |
 | --- | --- |
-| Tree (left) | The pending pieces by kind, and their files. A build script outside its package root shows its directory, which is what its sha256 covers. A proc macro shows its whole crate. `?` undecided, `✓` approve, `⊘` strip, `✎` override. A changed piece shows its previous decision, and starts on it when that was strip or override; one that was approved starts undecided, since its new content needs a look. One [reviewed for another tool](#reviewed-for-another-tool) says so and starts with that tool's decision. |
+| Tree (left) | The pending pieces by kind, and their files. A build script outside its package root shows its directory, which is what its sha256 covers. A proc macro shows its whole crate, with the files its library doesn't compile marked `(not built)`. A changed piece whose previous version could be fetched starts with `changes since <version>`: the diff of what its hash covers, view only. `?` undecided, `✓` approve, `⊘` strip, `✎` override. A changed piece shows its previous decision, and starts on it when that was strip or override; one that was approved starts undecided, since its new content needs a look. One [reviewed for another tool](#reviewed-for-another-tool) says so and starts with that tool's decision. |
 | Decision (top right) | Approve, Strip or Override for the selected piece. A proc macro or a build-time library can only be approved. |
 | Editor (right) | The selected file, with vim keys and Rust and TOML colours. Shipped files are view only, and long lines wrap, so nothing hides past the right edge. Choosing Override opens the piece's own file, where an existing override shows. |
 | Title bar | How many pieces are approved, overridden, stripped and undecided. |
@@ -160,6 +160,8 @@ Don't approve on a CI runner: review where you work, and commit `build-review.to
 A build script whose crate changed while the script and the files it pulls in didn't is listed as `(crate changed, script unchanged; was approve)`, and its entry replaces the one with the old `checksum` or `commit`. It still needs a look, since a build script can read any file of its crate.
 
 A changed piece also lists the version its entry was recorded for (`was 2.1.1+zstd.1.5.6  .project-tools/targets/…/previous/…`), fetched to compare with. `cargo project-tools review <tool> --diff` prints the difference of the files each changed piece's hash covers.
+
+A proc macro or `build-dep` covers its whole crate, but only some of it is compiled: the files its library pulls in from `Cargo.toml`'s `[lib].path` (or `src/lib.rs`) through `mod`, `#[path]` and `include!`-style macros, and `Cargo.toml` itself. The listing names the changed files among them, and counts the others (`changed in what it builds: src/expand.rs; 3 files it doesn't build`). `--diff` shows those files' changes first, then names the changed files it doesn't build, such as tests and examples, without their content. When the files can't be worked out for sure, every file counts as built.
 
 A piece another tool already records is listed with that tool's decision (`reviewed for <tool>: strip`), and its printed entry uses it. For an override, the entry also says which file to copy.
 

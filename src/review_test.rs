@@ -2008,3 +2008,23 @@ fn a_spec_that_matches_nothing_pending_says_why() {
     let err = run("nope@1.0.0");
     assert!(err.contains("builds nothing by that name"), "{err}");
 }
+
+#[test]
+fn changed_files_names_what_is_built_and_counts_the_rest() {
+    let changes = |built: &[&str], not_built: usize| previous::Changes {
+        built: built.iter().map(|s| s.to_string()).collect(),
+        not_built: vec!["tests/t.rs".to_string(); not_built],
+    };
+    assert_eq!(
+        changed_files(&changes(&["src/lib.rs"], 0)),
+        "changed in what it builds: src/lib.rs"
+    );
+    assert_eq!(
+        changed_files(&changes(&[], 2)),
+        "nothing it builds changed; 2 files it doesn't build"
+    );
+    assert_eq!(
+        changed_files(&changes(&["a", "b", "c", "d", "e", "f", "g"], 1)),
+        "changed in what it builds: a, b, c, d, e, 2 more; 1 file it doesn't build"
+    );
+}

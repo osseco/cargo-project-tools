@@ -138,3 +138,104 @@ fn nothing_is_fetched_offline() {
     fetch(&project, "t", &checkout, &mut items, true).unwrap();
     assert_eq!(items[0].old, None);
 }
+
+/// A proc macro crate at `base` with these files.
+fn macro_in(base: &Path, files: &[(&str, &str)]) -> Item {
+    for (path, text) in files {
+        let path = base.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    Item {
+        kind: Kind::ProcMacro,
+        package: "derive-x".into(),
+        version: "1.1.0".into(),
+        path: String::new(),
+        hash: "new-sum".into(),
+        pin: Pin::None,
+        location: base.to_path_buf(),
+        base: base.to_path_buf(),
+        vendored: true,
+        pulled: build_files::Pulled::default(),
+        source: Some("registry+https://github.com/rust-lang/crates.io-index".into()),
+        old: None,
+    }
+}
+
+const MANIFEST: &str = "[package]\nname = \"derive-x\"\n";
+
+#[test]
+fn a_whole_crate_diff_puts_what_it_builds_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let old_base = tmp.path().join("old");
+    macro_in(
+        &old_base,
+        &[
+            ("Cargo.toml", MANIFEST),
+            ("src/lib.rs", "mod expand;\n"),
+            ("src/expand.rs", "fn old() {}\n"),
+            ("tests/t.rs", "old\n"),
+            ("README.md", "same\n"),
+        ],
+    );
+    let item = macro_in(
+        &tmp.path().join("new"),
+        &[
+            ("Cargo.toml", MANIFEST),
+            ("src/lib.rs", "mod expand;\nmod emit;\n"),
+            ("src/expand.rs", "fn new() {}\n"),
+            ("src/emit.rs", "fn emit() {}\n"),
+            ("tests/t.rs", "new\n"),
+            ("README.md", "same\n"),
+        ],
+    );
+    let old = OldCopy {
+        version: "1.0.0".into(),
+        base: old_base,
+    };
+
+    assert_eq!(
+        changes(&item, &old).unwrap(),
+        Changes {
+            built: vec![
+                "src/emit.rs".into(),
+                "src/expand.rs".into(),
+                "src/lib.rs".into()
+            ],
+            not_built: vec!["tests/t.rs".into()],
+        }
+    );
+    let text = diff(&item, &old).unwrap();
+    assert!(text.contains("-fn old() {}\n+fn new() {}\n"), "{text}");
+    assert!(text.ends_with("Not built: tests/t.rs differs\n"), "{text}");
+    assert!(!text.contains("+new"), "{text}");
+}
+
+#[test]
+fn a_whole_crate_that_cannot_be_followed_counts_everything_as_built() {
+    let tmp = tempfile::tempdir().unwrap();
+    let old_base = tmp.path().join("old");
+    macro_in(
+        &old_base,
+        &[
+            ("Cargo.toml", MANIFEST),
+            ("src/lib.rs", ""),
+            ("tests/t.rs", "old\n"),
+        ],
+    );
+    let item = macro_in(
+        &tmp.path().join("new"),
+        &[
+            ("Cargo.toml", MANIFEST),
+            ("src/lib.rs", "include!(concat!(\"a\", env!(\"X\")));\n"),
+            ("tests/t.rs", "new\n"),
+        ],
+    );
+    let old = OldCopy {
+        version: "1.0.0".into(),
+        base: old_base,
+    };
+    let c = changes(&item, &old).unwrap();
+    assert_eq!(c.built, ["src/lib.rs", "tests/t.rs"]);
+    assert!(c.not_built.is_empty());
+}

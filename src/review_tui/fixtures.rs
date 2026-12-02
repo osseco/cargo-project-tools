@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::build_files::Pulled;
+use crate::review::previous::OldCopy;
 use crate::review::{Item, Kind, Pin};
 
 pub(super) fn write(path: &Path, text: &str) {
@@ -92,4 +93,19 @@ pub(super) fn cargo_config(dir: &Path, text: &str) -> Item {
         source: None,
         old: None,
     }
+}
+
+/// A proc macro with a test, changed since version 0.9.0, whose copy is under `previous`.
+pub(super) fn changed_proc_macro(dir: &Path, package: &str) -> Item {
+    let mut item = proc_macro(dir, package);
+    write(&item.base.join("tests/t.rs"), "new\n");
+    let old = dir.join("previous").join(package);
+    write(&old.join("Cargo.toml"), "[package]\nname = \"m\"\n");
+    write(&old.join("src/lib.rs"), "pub fn old() {}\n");
+    write(&old.join("tests/t.rs"), "old\n");
+    item.old = Some(OldCopy {
+        version: "0.9.0".into(),
+        base: old,
+    });
+    item
 }

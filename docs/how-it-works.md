@@ -71,7 +71,7 @@ Scanners read the embedded list without the lock:
 cargo audit bin .project-tools/bin/<binary>
 ```
 
-When build-time code changed since its entry was recorded, the version the entry names is fetched into `targets/<tool>/previous` to compare with: the `.crate` with that checksum (checked like any other), or a clone at that commit. It's only read, never built. This happens outside a terminal and for `review --diff`, not on the review screen or in `check`.
+When build-time code changed since its entry was recorded, the version the entry names is fetched into `targets/<tool>/previous` to compare with: the `.crate` with that checksum (checked like any other), or a clone at that commit. It's only read, never built. This happens for the review screen, outside a terminal and for `review --diff`, not in `check` or with `--offline`.
 
 ## Auditing
 

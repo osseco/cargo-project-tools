@@ -1622,6 +1622,10 @@ fn report(
                 shown(&old.version),
                 rel(&old.location(item))
             );
+            if item.kind.whole_crate() {
+                let changes = previous::changes(item, old)?;
+                eprintln!("      {}", changed_files(&changes));
+            }
         }
     }
     let tool_shown = shown(&tool);
@@ -1673,6 +1677,25 @@ fn report(
         rel(path)
     ))
     .into())
+}
+
+/// One line on what changed in a whole crate: the files it builds by name, then how many
+/// others.
+fn changed_files(changes: &previous::Changes) -> String {
+    const NAMED: usize = 5;
+    let mut names: Vec<String> = changes.built.iter().take(NAMED).map(|f| shown(f)).collect();
+    if changes.built.len() > NAMED {
+        names.push(format!("{} more", changes.built.len() - NAMED));
+    }
+    let built = match names.len() {
+        0 => "nothing it builds changed".to_string(),
+        _ => format!("changed in what it builds: {}", names.join(", ")),
+    };
+    match changes.not_built.len() {
+        0 => built,
+        1 => format!("{built}; 1 file it doesn't build"),
+        n => format!("{built}; {n} files it doesn't build"),
+    }
 }
 
 /// A pending item as a `review-pending` record describes it.
@@ -2081,8 +2104,9 @@ pub fn review(
         },
         Approval::Ask { record } => Mode::Report { record },
     };
-    // Without a terminal, the list and records point at the old version to compare with.
-    if matches!(mode, Mode::Report { .. }) {
+    // The review screen shows the changes since the old version; without a terminal, the
+    // list and records point at it.
+    if matches!(mode, Mode::Report { .. } | Mode::Interactive { .. }) {
         previous::fetch(project, name, checkout, &mut items, offline)?;
     }
     let known = known_elsewhere(

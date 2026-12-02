@@ -767,3 +767,26 @@ fn a_build_time_library_can_only_be_approved() {
     app.set_radio(0, Action::Approve);
     assert_eq!(app.radio, [Some(Action::Approve)]);
 }
+
+#[test]
+fn the_changes_of_a_crate_open_view_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut app = app(
+        tmp.path(),
+        vec![fixtures::changed_proc_macro(tmp.path(), "m")],
+    );
+    app.selected = node(&app, "changes since");
+    app.open_selected();
+    let text = editor_text(&app);
+    assert!(
+        text.contains("-pub fn old() {}\n+pub fn m() {}\n"),
+        "{text}"
+    );
+    assert!(text.ends_with("Not built: tests/t.rs differs\n"), "{text}");
+    assert!(!app.editable(app.open.as_ref().unwrap()));
+    let screen = draw(&mut app);
+    assert!(
+        screen.contains("m@1.0.0: changes since 0.9.0 (view only)"),
+        "{screen}"
+    );
+}
