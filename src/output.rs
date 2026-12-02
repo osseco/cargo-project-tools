@@ -25,10 +25,18 @@ static WARNINGS: AtomicUsize = AtomicUsize::new(0);
 static PENDING_REVIEWS: AtomicUsize = AtomicUsize::new(0);
 static MISSING_TARGETS: AtomicUsize = AtomicUsize::new(0);
 static AUDITED: AtomicBool = AtomicBool::new(false);
+/// The advisory database the audit read: its commit and commit time (RFC 3339).
+static ADVISORY_DB: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
 
 /// A lock was audited: the summary's counts of findings mean something.
 pub fn audited() {
     AUDITED.store(true, Ordering::Relaxed);
+}
+
+/// The advisory database audits read in this run, for the summary. The first one counts:
+/// every audit in a run reads the same copy.
+pub fn advisory_db(commit: Option<String>, updated_at: Option<String>) {
+    let _ = ADVISORY_DB.set((commit, updated_at));
 }
 
 /// Set once, before anything is printed. `summary`: end with a `summary` record.
@@ -289,6 +297,12 @@ pub enum Record {
         warnings: Option<usize>,
         pending_reviews: usize,
         missing_targets: usize,
+        /// The advisory database's commit, when a lock was audited and it's known.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        advisory_db_commit: Option<String>,
+        /// When that commit was made (RFC 3339, UTC).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        advisory_db_updated_at: Option<String>,
     },
 }
 
@@ -492,6 +506,11 @@ pub fn finish(error: Option<&anyhow::Error>, ok: bool) {
     if SUMMARY.load(Ordering::Relaxed) {
         let audited = AUDITED.load(Ordering::Relaxed);
         let counted = |n: &AtomicUsize| audited.then(|| n.load(Ordering::Relaxed));
+        let (advisory_db_commit, advisory_db_updated_at) = ADVISORY_DB
+            .get()
+            .filter(|_| audited)
+            .cloned()
+            .unwrap_or_default();
         emit(Record::Summary {
             ok,
             audited,
@@ -499,6 +518,8 @@ pub fn finish(error: Option<&anyhow::Error>, ok: bool) {
             warnings: counted(&WARNINGS),
             pending_reviews: PENDING_REVIEWS.load(Ordering::Relaxed),
             missing_targets: MISSING_TARGETS.load(Ordering::Relaxed),
+            advisory_db_commit,
+            advisory_db_updated_at,
         });
     }
 }
