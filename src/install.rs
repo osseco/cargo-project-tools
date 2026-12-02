@@ -366,6 +366,10 @@ fn stamp_key_on(
         // What the review covered: changing it must review again.
         targets.map_or_else(|| "all".to_string(), |t| t.join(",")),
     ];
+    // Only when set, so tools without overrides keep their keys.
+    for (dep, req) in &tool.dependency_overrides {
+        parts.push(format!("override {dep}={req}"));
+    }
     let mut skip_next = false;
     for a in cargo_args {
         if skip_next {
@@ -721,6 +725,7 @@ fn install_one(
                 project,
                 name,
                 &Origin::of(tool),
+                &tool.dependency_overrides,
                 Dest::Fixed(target_dir.join("src")),
             )?;
             checkout.put_lock(&lock_path)?;
@@ -858,6 +863,7 @@ fn install_one(
         tool_version: tool.version.clone(),
         sandbox: sandbox_name.to_string(),
         bins: bins.clone(),
+        dependency_overrides: tool.dependency_overrides.clone(),
     });
     match opts.checksums {
         Checksums::Write => checksum::write(project, name, &bins)?,
@@ -904,6 +910,17 @@ fn run_build(
             cmd
         }
     };
+    if !tool.dependency_overrides.is_empty() {
+        let list: Vec<String> = tool
+            .dependency_overrides
+            .iter()
+            .map(|(dep, req)| format!("{dep} = \"{req}\""))
+            .collect();
+        output::note(format!(
+            "note: {name} is built with its dependency overrides: {}",
+            list.join(", ")
+        ));
+    }
     let sandbox_name = sandbox.map_or("none", sandbox::Kind::name);
     if let Err(e) = process::run(&mut cmd) {
         let Some(failed) = e.downcast_ref::<process::Failed>() else {

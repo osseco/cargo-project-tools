@@ -424,10 +424,20 @@ impl Setup {
                         moved.push((name, version, to));
                         any = true;
                     }
-                    Err(e) => crate::output::note(format!(
-                        "note: couldn't move {name} {version} to {to}: {}",
-                        shown_line(&format!("{e:#}"))
-                    )),
+                    Err(e) => {
+                        let why = format!("{e:#}");
+                        crate::output::note(format!(
+                            "note: couldn't move {name} {version} to {to}: {}",
+                            shown_line(&why)
+                        ));
+                        if why.contains("failed to select a version") {
+                            crate::output::note(format!(
+                                "note: when a dependency's requirement keeps {name} at \
+                                 {version}, `[tool.{}.dependency-overrides]` can replace it",
+                                self.name
+                            ));
+                        }
+                    }
                 }
             }
             if !any {

@@ -94,7 +94,7 @@ cargo project-tools update -i cargo-nextest
 | `--fix-advisories` | After the update, before the build review, move each dependency with advisories to the lowest semver-compatible version that fixes them all; not with `-i` |
 | `--auto-approve` | Record new or changed build-time code in [`build-review.toml`](build-review.md) |
 
-Runs `cargo update` against the tool's lock. Then it audits the result, as `add` does, and with `--fix-advisories` moves what it can to semver-compatible fixes. The lock is only saved if cargo resolves it. Build-time code without a decision gets a pending entry, as for `add`, and `update` fails saying how many pieces are waiting; decide them with [`review`](#review).
+Runs `cargo update` against the tool's lock. Then it audits the result, as `add` does, and with `--fix-advisories` moves what it can to semver-compatible fixes. When the tool pins a dependency too tightly for a fix, add a [dependency override](configuration.md#dependency-overrides) and run `update <tool> <dependency>`. The lock is only saved if cargo resolves it. Build-time code without a decision gets a pending entry, as for `add`, and `update` fails saying how many pieces are waiting; decide them with [`review`](#review).
 
 With `--latest` or `--version`, the tool moves first. It starts from the new release's lock, then reapplies every dependency you had bumped past it, as long as cargo still resolves. If the new release ships no lock, it starts from yours instead: cargo keeps every pinned version that still fits and only resolves what the new version needs. Dependencies you name are updated after that. The new version (and commit, for git) is written to `project-tools.toml`.
 
@@ -307,7 +307,7 @@ With `--message-format json`, stdout holds only JSON records, one per line. All 
 | `review-unused` | An entry in `build-review.toml` matches nothing the tool builds | `tool`, `file`, `line`, `type`, `package`, `path` |
 | `target-missing` | This machine or `--target` isn't in the tool's [`targets`](configuration.md#targets) | `tool`, `file`, `line`, `targets` |
 | `sandbox-missing` | The sandbox mode is `auto` and there's no working [sandbox](configuration.md#sandbox), so the tool builds without one | `tool`, `file`, `line` (the `sandbox` or `sandbox-os` setting that applied; left out for the default and `--sandbox`), `message` |
-| `built` | `install` built a tool | `tool`, `tool_version`, `sandbox` (`sandbox-exec`, `bwrap` or `none`), `bins` |
+| `built` | `install` built a tool | `tool`, `tool_version`, `sandbox` (`sandbox-exec`, `bwrap` or `none`), `bins`, `dependency_overrides` (the tool's [dependency overrides](configuration.md#dependency-overrides), left out when it has none) |
 | `prepared` | `check` passed a tool that isn't up to date (or every tool, with `--force`) and kept its source and vendored dependencies for `install --offline` | `tool`, `tool_version` |
 | `build-failed` | `install` couldn't build a tool. With `prepared`, what `check` prepared for it is used up, so run `check` again before an offline retry. Comes before the `error` | `tool`, `tool_version`, `sandbox`, `exit_status` (left out when a signal ended the build), `prepared` (it built from what `check` prepared, which is now used up), `command` (the whole build command), `message` (short, for an annotation) |
 | `up-to-date` | `install` or `check` found a tool's binaries current (stamp and checksums match), so it builds nothing | `tool`, `tool_version`, `bins` |

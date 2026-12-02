@@ -178,6 +178,9 @@ pub enum Record {
         tool_version: String,
         sandbox: String,
         bins: Vec<String>,
+        /// The tool's `dependency-overrides`, when it has any.
+        #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        dependency_overrides: std::collections::BTreeMap<String, String>,
     },
     /// A tool `install` failed to build, and the sandbox it built in. What `check` prepared
     /// for it is used up.

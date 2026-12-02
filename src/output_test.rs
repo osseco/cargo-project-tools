@@ -156,10 +156,22 @@ fn sandbox_records_name_the_tool_and_setting() {
         tool_version: "1.0.0".into(),
         sandbox: "sandbox-exec".into(),
         bins: vec!["t".into()],
+        dependency_overrides: Default::default(),
     };
     assert_eq!(
         line(&built),
         r#"{"version":1,"kind":"built","tool":"t","tool_version":"1.0.0","sandbox":"sandbox-exec","bins":["t"]}"#
+    );
+    let overridden = Record::Built {
+        tool: "t".into(),
+        tool_version: "1.0.0".into(),
+        sandbox: "none".into(),
+        bins: vec!["t".into()],
+        dependency_overrides: [("zip".to_string(), "=2.4.1".to_string())].into(),
+    };
+    assert_eq!(
+        line(&overridden),
+        r#"{"version":1,"kind":"built","tool":"t","tool_version":"1.0.0","sandbox":"none","bins":["t"],"dependency_overrides":{"zip":"=2.4.1"}}"#
     );
     let up_to_date = Record::UpToDate {
         tool: "t".into(),

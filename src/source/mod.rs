@@ -1,6 +1,7 @@
 pub mod git;
 pub mod registry;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -139,8 +140,17 @@ pub fn resolve_registry(name: &str, req: Option<&str>) -> Result<registry::Index
         })
 }
 
-/// Full source of the tool, ready to build.
-pub fn checkout(project: &Project, name: &str, origin: &Origin, dest: Dest) -> Result<Checkout> {
+/// A tool's `[tool.<name>.dependency-overrides]`: package name to version requirement.
+pub type Overrides = BTreeMap<String, String>;
+
+/// Full source of the tool, ready to build, with `overrides` applied to its manifest.
+pub fn checkout(
+    project: &Project,
+    name: &str,
+    origin: &Origin,
+    overrides: &Overrides,
+    dest: Dest,
+) -> Result<Checkout> {
     let (dir, tmp) = dest_dir(project, dest)?;
     let checkout = match origin {
         Origin::Registry { version_req } => {
@@ -172,14 +182,21 @@ pub fn checkout(project: &Project, name: &str, origin: &Origin, dest: Dest) -> R
     };
     isolate_workspace(&checkout)?;
     strip_toolchain(&checkout)?;
+    apply_overrides(&checkout, overrides)?;
     Ok(checkout)
 }
 
 /// Minimal project for re-resolving a lock: for registry tools only the manifest plus empty
 /// stubs for its targets; git tools use a full clone (workspaces may need path dependencies).
-pub fn scratch(project: &Project, name: &str, origin: &Origin) -> Result<Checkout> {
+/// `overrides` are applied as for `checkout`.
+pub fn scratch(
+    project: &Project,
+    name: &str,
+    origin: &Origin,
+    overrides: &Overrides,
+) -> Result<Checkout> {
     let Origin::Registry { version_req } = origin else {
-        return checkout(project, name, origin, Dest::Temp);
+        return checkout(project, name, origin, overrides, Dest::Temp);
     };
     let (dir, tmp) = dest_dir(project, Dest::Temp)?;
     let entry = resolve_registry(name, version_req.as_deref())?;
@@ -208,6 +225,7 @@ pub fn scratch(project: &Project, name: &str, origin: &Origin) -> Result<Checkou
         _tmp: tmp,
     };
     isolate_workspace(&checkout)?;
+    apply_overrides(&checkout, overrides)?;
     Ok(checkout)
 }
 
@@ -326,6 +344,155 @@ fn isolate_workspace(checkout: &Checkout) -> Result<()> {
         fs::write(&path, doc.to_string())?;
     }
     Ok(())
+}
+
+/// The tables a manifest lists dependencies in, including the old underscore spellings.
+const DEPENDENCY_TABLES: &[&str] = &[
+    "dependencies",
+    "dev-dependencies",
+    "dev_dependencies",
+    "build-dependencies",
+    "build_dependencies",
+];
+
+/// Replace the version requirement on each dependency in `overrides`, wherever the package
+/// lists it (all kinds, all `[target]` tables, renamed ones by their package name). Where the
+/// package inherits it with `workspace = true`, the workspace's `[workspace.dependencies]`
+/// entry is replaced instead. Fails for a dependency the package doesn't have, one without a
+/// version (git or path only), and manifests that are links.
+fn apply_overrides(checkout: &Checkout, overrides: &Overrides) -> Result<()> {
+    if overrides.is_empty() {
+        return Ok(());
+    }
+    let path = checkout.manifest_path();
+    let ws_path = checkout.workspace_root.join("Cargo.toml");
+    let same = checkout.package_dir == checkout.workspace_root;
+    let mut doc = editable_manifest(&path)?;
+    let mut ws = None;
+    for (dep, req) in overrides {
+        let mut found = false;
+        let mut inherited = false;
+        each_dependency_table(doc.as_table_mut(), &mut |deps| {
+            for (key, item) in deps.iter_mut() {
+                let package = item
+                    .as_table_like()
+                    .and_then(|d| d.get("package"))
+                    .and_then(|p| p.as_str())
+                    .map(str::to_string);
+                if package.as_deref().unwrap_or(key.get()) != dep {
+                    continue;
+                }
+                found = true;
+                let inherits = item
+                    .as_table_like()
+                    .and_then(|d| d.get("workspace"))
+                    .and_then(|w| w.as_bool())
+                    == Some(true);
+                if inherits {
+                    inherited = true;
+                } else {
+                    set_requirement(item, dep, req)?;
+                }
+            }
+            Ok(())
+        })?;
+        if !found {
+            bail!(
+                "dependency override `{dep}`: the tool doesn't depend on `{dep}`; remove it from \
+                 `[tool.<name>.dependency-overrides]`"
+            );
+        }
+        if inherited {
+            let ws_doc = if same {
+                &mut doc
+            } else {
+                if ws.is_none() {
+                    ws = Some(editable_manifest(&ws_path)?);
+                }
+                ws.as_mut().expect("just loaded")
+            };
+            let item = ws_doc
+                .get_mut("workspace")
+                .and_then(|w| w.get_mut("dependencies"))
+                .and_then(|d| d.get_mut(dep))
+                .with_context(|| {
+                    format!(
+                        "dependency override `{dep}`: the tool inherits it from its workspace, \
+                         whose [workspace.dependencies] doesn't list it"
+                    )
+                })?;
+            set_requirement(item, dep, req)?;
+        }
+    }
+    fs::write(&path, doc.to_string()).with_context(|| format!("writing {}", path.display()))?;
+    if let Some(ws) = ws {
+        fs::write(&ws_path, ws.to_string())
+            .with_context(|| format!("writing {}", ws_path.display()))?;
+    }
+    Ok(())
+}
+
+/// The manifest at `path`, parsed for editing; refused when it's a link.
+fn editable_manifest(path: &Path) -> Result<toml_edit::DocumentMut> {
+    let meta = path
+        .symlink_metadata()
+        .with_context(|| format!("reading {}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        bail!("{} is a link; refusing to write through it", path.display());
+    }
+    fs::read_to_string(path)
+        .with_context(|| format!("reading {}", path.display()))?
+        .parse()
+        .with_context(|| format!("parsing {}", path.display()))
+}
+
+/// Call `f` with each dependency table of the manifest, `[target.*]` ones included.
+fn each_dependency_table(
+    doc: &mut toml_edit::Table,
+    f: &mut dyn FnMut(&mut dyn toml_edit::TableLike) -> Result<()>,
+) -> Result<()> {
+    for kind in DEPENDENCY_TABLES {
+        if let Some(deps) = doc.get_mut(kind).and_then(|i| i.as_table_like_mut()) {
+            f(deps)?;
+        }
+    }
+    if let Some(targets) = doc.get_mut("target").and_then(|i| i.as_table_like_mut()) {
+        for (_, platform) in targets.iter_mut() {
+            let Some(platform) = platform.as_table_like_mut() else {
+                continue;
+            };
+            for kind in DEPENDENCY_TABLES {
+                if let Some(deps) = platform.get_mut(kind).and_then(|i| i.as_table_like_mut()) {
+                    f(deps)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Set the version requirement of the dependency `item`: a plain string, or a table's
+/// `version`.
+fn set_requirement(item: &mut toml_edit::Item, dep: &str, req: &str) -> Result<()> {
+    if item.as_str().is_some() {
+        let decor = item.as_value().map(|v| v.decor().clone());
+        *item = toml_edit::value(req);
+        if let (Some(decor), Some(v)) = (decor, item.as_value_mut()) {
+            *v.decor_mut() = decor;
+        }
+        return Ok(());
+    }
+    match item.as_table_like_mut() {
+        Some(d) if d.contains_key("version") => {
+            d.insert("version", toml_edit::value(req));
+            Ok(())
+        }
+        Some(_) => bail!(
+            "dependency override `{dep}`: the tool takes `{dep}` from git or a path, with no \
+             version to override"
+        ),
+        None => bail!("dependency override `{dep}`: its entry isn't a string or a table"),
+    }
 }
 
 #[cfg(test)]
