@@ -38,7 +38,7 @@ use cli::{
     AddArgs, AuditArgs, AuditDbCommand, CheckArgs, Cli, Command, InitArgs, InspectArgs,
     InstallArgs, ReviewArgs, UpdateArgs, UpgradeArgs, VerifyArgs,
 };
-use config::{AuditIgnore, Config, ConfigEditor, SfwMode};
+use config::{AuditIgnore, Config, ConfigEditor, SfwMode, Tool};
 use output::say;
 use project::Project;
 use selfinstall::SelfEnv;
@@ -582,9 +582,16 @@ fn update_interactive(project: &Project, config: &Config, args: UpdateArgs) -> R
         overrides,
         review_dest(project, name),
     )?;
+    // Read before our lock replaces it.
+    let published = checkout
+        .shipped_lock()?
+        .map(|text| lock::parse(&text))
+        .transpose()?;
     checkout.put_lock(&ours_path)?;
-    let mover: setup_tui::Mover =
-        Box::new(|to| move_tool(project, name, &moved_to(&origin, to), overrides, &ours));
+    let mover: setup_tui::Mover = Box::new(|to| {
+        let to = moved_to(&origin, to);
+        move_tool(project, name, &to, overrides, &ours, published.as_ref())
+    });
     let start = Start {
         features: &tool.features,
         default_features: tool.default_features != Some(false),
@@ -718,14 +725,34 @@ fn moved_origin(
     }))
 }
 
+/// The lock `tool`'s current registry release was published with. Without it, every version
+/// in our lock newer than the new release's counts as a bump of ours.
+fn published_lock(project: &Project, name: &str, tool: &Tool) -> Option<cargo_lock::Lockfile> {
+    let read = source::published_lock(project, name, &Origin::of(tool))
+        .and_then(|text| text.map(|t| lock::parse(&t)).transpose());
+    match read {
+        Ok(lock) => lock,
+        Err(e) => {
+            say!(
+                "note: can't read the Cargo.lock {name} {} was published with ({e:#}); \
+                 every newer version in your lock is kept where it resolves",
+                tool.version
+            );
+            None
+        }
+    }
+}
+
 /// Check out the tool at `origin` with the lock it ships (or one seeded from ours), keeping
-/// the dependency bumps in `ours` that still resolve.
+/// the dependency bumps in `ours` that still resolve. `published` is the lock the release
+/// `ours` was made for shipped with: versions from it aren't bumps.
 fn move_tool(
     project: &Project,
     name: &str,
     origin: &Origin,
     overrides: &source::Overrides,
     ours: &cargo_lock::Lockfile,
+    published: Option<&cargo_lock::Lockfile>,
 ) -> Result<source::Checkout> {
     let checkout = source::checkout(project, name, origin, overrides, review_dest(project, name))?;
     let manifest = checkout.manifest_path();
@@ -745,7 +772,7 @@ fn move_tool(
 
     // Keep dependency bumps we made that the new lock doesn't already include. A lock seeded
     // from ours rarely lacks any, but a forced downgrade is retried here like any other.
-    for (dep, from, to) in lock::newer_than(ours, &shipped) {
+    for (dep, from, to) in lock::newer_than(ours, &shipped, published) {
         let backup = fs::read_to_string(&lock_path)?;
         let spec = format!("{dep}@{from}");
         let ok = lock::cargo_update(
@@ -792,7 +819,17 @@ fn update(project: &Project, config: &Config, args: UpdateArgs) -> Result<()> {
     let moved = moved_origin(tool, args.version.as_deref(), args.latest)?;
     // A full checkout rather than a scratch project: the review needs the real build scripts.
     let checkout = match &moved {
-        Some(origin) => move_tool(project, name, origin, &tool.dependency_overrides, &ours)?,
+        Some(origin) => {
+            let published = published_lock(project, name, tool);
+            move_tool(
+                project,
+                name,
+                origin,
+                &tool.dependency_overrides,
+                &ours,
+                published.as_ref(),
+            )?
+        }
         None => {
             let checkout = source::checkout(
                 project,
