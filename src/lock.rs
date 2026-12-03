@@ -210,15 +210,25 @@ pub fn reseed(manifest: &Path, lock_path: &Path, ours: &Path, cargo_args: &[Stri
     cargo_update(manifest, &args)
 }
 
-/// Versions of registry packages in `lock` that are newer than all versions of the same
+/// Versions of registry packages in `old` that are newer than all versions of the same
 /// package in `new`, and semver compatible with one of them: candidates to carry forward.
+/// Versions `published` has too came with the release `old` was made for, so they aren't
+/// bumps of ours and are left out.
 pub fn newer_than(
     old: &Lockfile,
     new: &Lockfile,
+    published: Option<&Lockfile>,
 ) -> Vec<(String, semver::Version, semver::Version)> {
     let newv = versions(new);
+    let pubv = published.map(versions).unwrap_or_default();
     let mut out = Vec::new();
     for p in old.packages.iter().filter(|p| p.source.is_some()) {
+        if pubv
+            .get(p.name.as_str())
+            .is_some_and(|v| v.contains(&p.version))
+        {
+            continue;
+        }
         let Some(in_new) = newv.get(p.name.as_str()) else {
             continue;
         };

@@ -140,6 +140,16 @@ pub fn resolve_registry(name: &str, req: Option<&str>) -> Result<registry::Index
         })
 }
 
+/// The `Cargo.lock` a registry release was published with, if it ships one. Git tools: `None`.
+pub fn published_lock(project: &Project, name: &str, origin: &Origin) -> Result<Option<String>> {
+    let Origin::Registry { version_req } = origin else {
+        return Ok(None);
+    };
+    let entry = resolve_registry(name, version_req.as_deref())?;
+    let file = registry::download(&entry, &project.cache_dir())?;
+    registry::read_file(&file, &entry, "Cargo.lock")
+}
+
 /// A tool's `[tool.<name>.dependency-overrides]`: package name to version requirement.
 pub type Overrides = BTreeMap<String, String>;
 

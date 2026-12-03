@@ -97,7 +97,53 @@ fn diffs_locks() {
 
 #[test]
 fn carry_forward_candidates() {
-    let out = newer_than(&parse(LOCK_B).unwrap(), &parse(LOCK_A).unwrap());
+    let out = newer_than(&parse(LOCK_B).unwrap(), &parse(LOCK_A).unwrap(), None);
+    assert_eq!(
+        out,
+        vec![(
+            "dep".into(),
+            "1.0.0".parse().unwrap(),
+            "1.0.5".parse().unwrap()
+        )]
+    );
+    // `dep 1.0.5` came with the release LOCK_B was made for: not a bump of ours.
+    let published = parse(LOCK_B).unwrap();
+    let out = newer_than(
+        &parse(LOCK_B).unwrap(),
+        &parse(LOCK_A).unwrap(),
+        Some(&published),
+    );
+    assert!(out.is_empty(), "{out:?}");
+    // Moving down: the release we're on published `dep 1.0.4`, and we bumped it to 1.0.5. The
+    // bump is kept; `other 1.2.0`, which only came with that release, is not.
+    let lock = |dep: &str, other: &str| {
+        parse(&format!(
+            r#"
+version = 3
+
+[[package]]
+name = "tool"
+version = "1.0.0"
+dependencies = ["dep", "other"]
+
+[[package]]
+name = "dep"
+version = "{dep}"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "other"
+version = "{other}"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+"#
+        ))
+        .unwrap()
+    };
+    let out = newer_than(
+        &lock("1.0.5", "1.2.0"),
+        &lock("1.0.0", "1.1.0"),
+        Some(&lock("1.0.4", "1.2.0")),
+    );
     assert_eq!(
         out,
         vec![(
