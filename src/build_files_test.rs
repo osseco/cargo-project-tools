@@ -226,6 +226,18 @@ fn files_in_dot_git_are_refused() {
 }
 
 #[test]
+fn modules_with_a_body_load_no_file() {
+    for text in [
+        "fn main() { mod kw { pub struct K; } }",
+        "macro_rules! m { ($n:ident) => { mod $n { pub fn f() {} } } } m!(x); fn main() {}",
+        "macro_rules! m { (mod $n:ident;) => {} } fn main() {}",
+    ] {
+        let pkg = package(&[("build.rs", text)]);
+        assert_eq!(found(pkg.path(), "build.rs"), (vec![], None), "{text}");
+    }
+}
+
+#[test]
 fn what_cannot_be_followed_covers_the_whole_package() {
     for (text, why) in [
         (
@@ -239,6 +251,10 @@ fn what_cannot_be_followed_covers_the_whole_package() {
             "can't be followed",
         ),
         ("macro_rules! m { () => { mod x; } }", "can't be followed"),
+        (
+            "macro_rules! m { ($n:ident) => { mod $n; } } m!(x);",
+            "can't be followed",
+        ),
         ("fn main() { mod inner { mod deep; } }", "can't be followed"),
         ("#[path = concat!(\"a\", \".rs\")] mod a;", "read for sure"),
     ] {

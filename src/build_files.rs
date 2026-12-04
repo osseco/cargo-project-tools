@@ -213,7 +213,7 @@ impl Finder {
                 return Ok(());
             }
         };
-        // Every `mod` should be one the walk resolved; others come from inside macros or
+        // Every `mod name;` should be one the walk resolved; others come from inside macros or
         // function bodies, where they can't be followed.
         if mods > walked {
             self.give_up(format!("{rel} declares modules that can't be followed"));
@@ -221,14 +221,16 @@ impl Finder {
         Ok(())
     }
 
-    /// Walk items for modules. Returns how many `mod` items were seen.
+    /// Walk items for modules. Returns how many `mod name;` items were seen.
     fn items(&mut self, items: &[syn::Item], ctx: &Ctx, rel: &str) -> Result<usize> {
         let mut count = 0;
         for item in items {
             let syn::Item::Mod(m) = item else {
                 continue;
             };
-            count += 1;
+            if m.content.is_none() {
+                count += 1;
+            }
             let Some((paths, always)) = path_attrs(&m.attrs) else {
                 self.give_up(format!("{rel} has a `#[path]` that can't be read for sure"));
                 continue;
@@ -358,7 +360,7 @@ fn meta_str(meta: &Meta) -> Option<String> {
 #[derive(Default)]
 struct Scan {
     includes: Vec<(Include, TokenStream)>,
-    /// `mod` keywords anywhere.
+    /// Module file declarations (`mod name;`) anywhere.
     mods: usize,
     /// Why the includes can't all be followed, when they can't.
     unfollowable: Option<String>,
@@ -387,7 +389,12 @@ fn scan(tokens: TokenStream, in_macro: bool, out: &mut Scan) {
     for (i, t) in tokens.iter().enumerate() {
         match t {
             TokenTree::Ident(id) => {
-                if id == "mod" {
+                // `mod name;` or, in a macro, `mod $name;`. A `mod` with a body loads no file.
+                let name = if punct(i + 1, '$') { i + 2 } else { i + 1 };
+                if id == "mod"
+                    && matches!(tokens.get(name), Some(TokenTree::Ident(_)))
+                    && punct(name + 1, ';')
+                {
                     out.mods += 1;
                 }
                 let bang = punct(i + 1, '!');
