@@ -1,5 +1,4 @@
 import { ArrowLeft, ArrowRight, FileText } from "lucide-react";
-import type * as React from "react";
 import { useCallback } from "react";
 import {
   Link,
@@ -45,24 +44,30 @@ export function DocRoute() {
   const rewrite = useCallback((href: string) => rewriteDocHref(href, BASE), []);
 
   // Links rendered from Markdown are plain <a>; keep in-site ones in the router.
-  const onClick = useCallback(
-    (event: React.MouseEvent) => {
-      const anchor = (event.target as HTMLElement).closest("a");
-      if (
-        !anchor ||
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        anchor.origin !== window.location.origin ||
-        !anchor.pathname.startsWith(`${BASE}docs/`) ||
-        anchor.pathname.endsWith(".md")
-      ) {
-        return;
+  // Listens on the wrapper (natively, as it isn't interactive itself) for clicks
+  // on the links inside.
+  const content = useCallback(
+    (el: HTMLDivElement) => {
+      function onClick(event: MouseEvent) {
+        const anchor = (event.target as HTMLElement).closest("a");
+        if (
+          !anchor ||
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          anchor.origin !== window.location.origin ||
+          !anchor.pathname.startsWith(`${BASE}docs/`) ||
+          anchor.pathname.endsWith(".md")
+        ) {
+          return;
+        }
+        event.preventDefault();
+        navigate(`${anchor.pathname.slice(BASE.length - 1)}${anchor.hash}`);
       }
-      event.preventDefault();
-      navigate(`${anchor.pathname.slice(BASE.length - 1)}${anchor.hash}`);
+      el.addEventListener("click", onClick);
+      return () => el.removeEventListener("click", onClick);
     },
     [navigate],
   );
@@ -92,9 +97,7 @@ export function DocRoute() {
         eyebrow={`Docs · ${String(index + 1).padStart(2, "0")}`}
         title={doc.title}
       >
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: delegates clicks on the links inside to the router */}
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: the links inside stay keyboard-operable on their own */}
-        <div onClick={onClick}>
+        <div ref={content}>
           <MarkdownContent markdown={doc.markdown} rewriteHref={rewrite} />
         </div>
         <footer className="flex flex-wrap items-center gap-3 border-t border-border pt-6 text-sm">

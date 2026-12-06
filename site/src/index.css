@@ -120,59 +120,62 @@
 /*
  * Long-form text: rendered Markdown and hand-written doc sections. Rules use
  * :where() so they never outrank utilities, and skip anything inside
- * `.not-prose` (component demos, cards, custom blocks).
+ * `.not-prose` (component demos, cards, custom blocks). A plain class in the
+ * utilities layer rather than `@utility`, so the nested `&` has a root.
  */
-@utility prose-osseco {
-  @apply text-[15px] leading-7 text-muted-foreground;
+@layer utilities {
+  .prose-osseco {
+    @apply text-[15px] leading-7 text-muted-foreground;
 
-  & :where(h1):not(:where(.not-prose, .not-prose *)) {
-    @apply mb-4 text-3xl font-semibold tracking-tight text-foreground;
-  }
-  & :where(h2):not(:where(.not-prose, .not-prose *)) {
-    @apply mt-10 mb-3 scroll-mt-20 text-xl font-semibold text-foreground;
-  }
-  & :where(h3):not(:where(.not-prose, .not-prose *)) {
-    @apply mt-8 mb-2 scroll-mt-20 text-lg font-semibold text-foreground;
-  }
-  & :where(p):not(:where(.not-prose, .not-prose *)) {
-    @apply mb-3 text-pretty;
-  }
-  & :where(ul):not(:where(.not-prose, .not-prose *)) {
-    @apply mb-4 list-disc space-y-1 ps-5;
-  }
-  & :where(ol):not(:where(.not-prose, .not-prose *)) {
-    @apply mb-4 list-decimal space-y-1 ps-5;
-  }
-  & :where(:not(pre) > code):not(:where(.not-prose, .not-prose *)) {
-    @apply rounded bg-muted px-1.5 py-0.5 text-[13px] text-foreground;
-    overflow-wrap: anywhere;
-  }
-  & :where(pre):not(:where(.not-prose, .not-prose *)) {
-    @apply my-4 overflow-x-auto rounded-lg bg-code p-4 font-mono text-xs leading-6 text-code-foreground;
-  }
-  & :where(table):not(:where(.not-prose, .not-prose *)) {
-    @apply my-4 block w-full overflow-x-auto text-sm;
-  }
-  & :where(th, td):not(:where(.not-prose, .not-prose *)) {
-    @apply border-b border-border py-2 pr-3 text-left align-top;
-  }
-  & :where(th):not(:where(.not-prose, .not-prose *)) {
-    @apply text-xs font-medium tracking-wide text-muted-foreground uppercase;
-  }
-  & :where(hr):not(:where(.not-prose, .not-prose *)) {
-    @apply my-8 border-border;
-  }
-  & :where(a):not(:where(.not-prose, .not-prose *)) {
-    @apply text-primary underline-offset-4 hover:underline;
-  }
-  & :where(strong):not(:where(.not-prose, .not-prose *)) {
-    @apply text-foreground;
-  }
-  & :where(blockquote):not(:where(.not-prose, .not-prose *)) {
-    @apply my-4 border-l-2 border-primary/50 ps-4;
-  }
-  & > :where(:first-child) {
-    @apply mt-0;
+    & :where(h1):not(:where(.not-prose, .not-prose *)) {
+      @apply mb-4 text-3xl font-semibold tracking-tight text-foreground;
+    }
+    & :where(h2):not(:where(.not-prose, .not-prose *)) {
+      @apply mt-10 mb-3 scroll-mt-20 text-xl font-semibold text-foreground;
+    }
+    & :where(h3):not(:where(.not-prose, .not-prose *)) {
+      @apply mt-8 mb-2 scroll-mt-20 text-lg font-semibold text-foreground;
+    }
+    & :where(p):not(:where(.not-prose, .not-prose *)) {
+      @apply mb-3 text-pretty;
+    }
+    & :where(ul):not(:where(.not-prose, .not-prose *)) {
+      @apply mb-4 list-disc space-y-1 ps-5;
+    }
+    & :where(ol):not(:where(.not-prose, .not-prose *)) {
+      @apply mb-4 list-decimal space-y-1 ps-5;
+    }
+    & :where(:not(pre) > code):not(:where(.not-prose, .not-prose *)) {
+      @apply rounded bg-muted px-1.5 py-0.5 text-[13px] text-foreground;
+      overflow-wrap: anywhere;
+    }
+    & :where(pre):not(:where(.not-prose, .not-prose *)) {
+      @apply my-4 overflow-x-auto rounded-lg bg-code p-4 font-mono text-xs leading-6 text-code-foreground;
+    }
+    & :where(table):not(:where(.not-prose, .not-prose *)) {
+      @apply my-4 block w-full overflow-x-auto text-sm;
+    }
+    & :where(th, td):not(:where(.not-prose, .not-prose *)) {
+      @apply border-b border-border py-2 pr-3 text-left align-top;
+    }
+    & :where(th):not(:where(.not-prose, .not-prose *)) {
+      @apply text-xs font-medium tracking-wide text-muted-foreground uppercase;
+    }
+    & :where(hr):not(:where(.not-prose, .not-prose *)) {
+      @apply my-8 border-border;
+    }
+    & :where(a):not(:where(.not-prose, .not-prose *)) {
+      @apply text-primary underline-offset-4 hover:underline;
+    }
+    & :where(strong):not(:where(.not-prose, .not-prose *)) {
+      @apply text-foreground;
+    }
+    & :where(blockquote):not(:where(.not-prose, .not-prose *)) {
+      @apply my-4 border-l-2 border-primary/50 ps-4;
+    }
+    & > :where(:first-child) {
+      @apply mt-0;
+    }
   }
 }
 

@@ -55,7 +55,6 @@ export function Tabs<T extends string>({
         role="tablist"
         aria-label={label}
         className="flex gap-1 overflow-x-auto border-b border-border"
-        onKeyDown={onKeyDown}
       >
         {items.map((item, i) => {
           const selected = i === index;
@@ -72,6 +71,7 @@ export function Tabs<T extends string>({
               aria-controls={`${baseId}-panel-${item.value}`}
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(item.value)}
+              onKeyDown={onKeyDown}
               className={cn(
                 "-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring",
                 selected
