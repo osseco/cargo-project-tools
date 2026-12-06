@@ -74,11 +74,11 @@ fi
 rm -rf .project-tools/bin/.stamps
 cargo project-tools check --no-audit --message-format json >prepare.jsonl
 expect prepare.jsonl '.kind == "prepared"'
-test -f .project-tools/targets/ripgrep/prepared.json || fail "check prepared nothing"
+[[ -f .project-tools/targets/ripgrep/prepared.json ]] || fail "check prepared nothing"
 isolated cargo project-tools install --offline --no-audit --sandbox off \
     --message-format json >offline.jsonl
 expect offline.jsonl '.kind == "built"'
-test ! -f .project-tools/targets/ripgrep/prepared.json || fail "prepared state used twice"
+[[ ! -f .project-tools/targets/ripgrep/prepared.json ]] || fail "prepared state used twice"
 isolated cargo project-tools install --offline --no-audit --sandbox off \
     --message-format json >again.jsonl
 expect again.jsonl '.kind == "up-to-date"'
