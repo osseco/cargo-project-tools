@@ -100,7 +100,7 @@ cosign verify-blob "$tmp/$asset" --bundle "$tmp/$asset.sigstore.json" \
   die "cosign could not verify $asset as signed by $signer"
 echo "cosign signature by $signer"
 
-chmod 755 "$tmp/$asset"
+chmod 700 "$tmp/$asset"
 reported="$("$tmp/$asset" --version)" || die "the v$version download does not run"
 case "$reported" in
   "cargo-project-tools $version "*|"cargo-project-tools $version") ;;
