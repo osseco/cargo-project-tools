@@ -327,7 +327,7 @@ fn fetch_and_verify(env: &SelfEnv, cfg: &SelfConfig, version: &str) -> Result<()
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o700))?;
     }
     let output = Command::new(&file)
         .arg("--version")
