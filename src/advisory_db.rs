@@ -251,7 +251,9 @@ fn describe(state: &State, now: u64) -> String {
     let commit = state
         .commit
         .as_deref()
-        .map_or("unknown commit", |c| &c[..c.len().min(12)]);
+        .map_or("unknown commit".to_string(), |c| {
+            crate::sanitize::short(c, 12)
+        });
     let mut s = commit.to_string();
     if let Some(updated) = state.updated_at {
         s.push_str(&format!(

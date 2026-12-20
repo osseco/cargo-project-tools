@@ -139,7 +139,8 @@ impl App<'_> {
                             shown(&self.setup.checkout.version)
                         );
                         if let Some(c) = &self.setup.checkout.commit {
-                            label.push_str(&format!(" @ {}", shown(&c[..c.len().min(10)])));
+                            label
+                                .push_str(&format!(" @ {}", shown(&crate::sanitize::short(c, 10))));
                         }
                         spans.push(Span::raw(label));
                         if let Ok(v) = semver::Version::parse(&self.setup.checkout.version) {

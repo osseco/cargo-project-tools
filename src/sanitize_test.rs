@@ -65,3 +65,12 @@ fn one_line_text_keeps_to_one_line() {
         "a\\n::error::forged\\tb\\x1b[2J"
     );
 }
+
+#[test]
+fn short_never_splits_a_character() {
+    assert_eq!(short("abcdef", 3), "abc");
+    assert_eq!(short("ab", 5), "ab");
+    // A byte slice at 12 would be inside the second euro sign.
+    assert_eq!(short("a€€€€", 12), "a€€€€");
+    assert_eq!(short("a€€€€", 2), "a€");
+}
