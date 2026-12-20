@@ -183,10 +183,25 @@ fn fetch(
                 },
             )?;
             if path.exists() {
-                fs::rename(path, tmp.path().join("old"))?;
+                // Beside it, not in the temporary directory: that one is removed even when
+                // the swap fails, and the copy we have must survive that.
+                let old = path.with_extension("old");
+                if old.exists() {
+                    fs::remove_dir_all(&old)?;
+                }
+                fs::rename(path, &old)?;
+                if let Err(e) = fs::rename(&new, path) {
+                    // Put the copy we had back.
+                    fs::rename(&old, path).ok();
+                    return Err(e).with_context(|| {
+                        format!("moving advisory database to {}", path.display())
+                    });
+                }
+                fs::remove_dir_all(&old)?;
+            } else {
+                fs::rename(&new, path)
+                    .with_context(|| format!("moving advisory database to {}", path.display()))?;
             }
-            fs::rename(&new, path)
-                .with_context(|| format!("moving advisory database to {}", path.display()))?;
             Ok(Some(db))
         }
     }
