@@ -231,6 +231,19 @@ fn failed_refresh_keeps_the_old_database() {
 }
 
 #[test]
+fn a_database_left_as_old_by_an_interrupted_swap_is_restored() {
+    let (_dir, path) = fetched();
+    // As a run killed between the swap's renames leaves it: the copy moved aside, none in
+    // place.
+    let old = path.with_extension("old");
+    fs::rename(&path, &old).unwrap();
+    let db = ensure_with(&path, Policy::Offline, DAY, NOW + 1, no_request).unwrap();
+    assert_eq!(db.iter().count(), 1);
+    assert!(path.is_dir());
+    assert!(!old.exists());
+}
+
+#[test]
 fn failed_forced_refresh_is_an_error() {
     let (_dir, path) = fetched();
     assert!(ensure_with(&path, Policy::Force, DAY, NOW, |_| bail!("offline")).is_err());
