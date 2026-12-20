@@ -299,7 +299,28 @@ pub fn validate_tool_name(name: &str) -> Result<()> {
     if !valid {
         bail!("`{name}` is not a valid crate name");
     }
+    if cfg!(windows) && reserved_component(name) {
+        bail!("`{name}` is a reserved name on Windows");
+    }
     Ok(())
+}
+
+/// Whether Windows can't use `name` as a file or directory name: a device name (`CON`,
+/// `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, `CONIN$`, `CONOUT$`, with or without
+/// an extension), or a `:`, which names a stream of another file. Names become directories
+/// under `.project-tools` and files in `bin`.
+pub fn reserved_component(name: &str) -> bool {
+    if name.contains(':') {
+        return true;
+    }
+    let stem = name.split('.').next().unwrap_or(name);
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || (upper.len() == 4
+        && (upper.starts_with("COM") || upper.starts_with("LPT"))
+        && upper.as_bytes()[3].is_ascii_digit())
 }
 
 /// Each override names a crate and gives a version requirement cargo can read.

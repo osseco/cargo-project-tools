@@ -508,10 +508,12 @@ fn expected_bins(
         tool.bins.clone()
     };
     // They become file names in `bin`.
-    if let Some(n) = names
-        .iter()
-        .find(|n| n.is_empty() || n.starts_with('.') || n.contains(['/', '\\']))
-    {
+    if let Some(n) = names.iter().find(|n| {
+        n.is_empty()
+            || n.starts_with('.')
+            || n.contains(['/', '\\'])
+            || (cfg!(windows) && crate::config::reserved_component(n))
+    }) {
         bail!("refusing the binary name `{}`", shown_line(n));
     }
     let target = cargo_args

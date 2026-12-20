@@ -104,6 +104,9 @@ pub(crate) fn check_name(bin: &str) -> Result<()> {
     if bin.is_empty() || bin.contains(['/', '\\']) || bin == "." || bin == ".." {
         bail!("invalid binary name `{bin}`");
     }
+    if cfg!(windows) && crate::config::reserved_component(bin) {
+        bail!("binary name `{bin}` is reserved on Windows");
+    }
     Ok(())
 }
 
