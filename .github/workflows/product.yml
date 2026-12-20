@@ -244,16 +244,13 @@ jobs:
       - uses: osseco/setup-sfw-free@e1cbeae80920eb20b289196bb420d5f45a45ead1 # v1.15.6-0.2.0
         with:
           cache: ${{ github.ref == 'refs/heads/main' && 'true' || 'restore' }}
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
-        with:
-          tool: zizmor
       - name: Apply version
         run: python3 .github/update_version_in_cargo.py "$PRODUCT_VERSION"
-      # cargo-deny runs in vuln-check, tests in test, actionlint in actionlint.yml.
+      # cargo-deny runs in vuln-check, tests in test, actionlint in actionlint.yml, zizmore in zizmor.yml.
       # The cargo hooks call sfw themselves; nesting it is fine.
       - name: pre-commit
         env:
-          SKIP: cargo-deny,cargo-test,actionlint
+          SKIP: cargo-deny,cargo-test,actionlint,zizmor
         run: sfw uv tool run --with pre-commit-uv pre-commit run --all-files --show-diff-on-failure
 
   build:
