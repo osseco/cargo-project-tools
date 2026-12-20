@@ -115,7 +115,9 @@ impl TextView {
     /// The text place under `pos`, kept inside the drawn area and the text.
     fn at(&self, pos: Position) -> At {
         let area = self.area;
-        let y = pos.y.clamp(area.y, area.bottom().saturating_sub(1)) - area.y;
+        // An area with no height (after a resize) has no last row: clamp to its top.
+        let last_y = area.bottom().saturating_sub(1).max(area.y);
+        let y = pos.y.clamp(area.y, last_y) - area.y;
         let x = pos.x.clamp(area.x, area.right()) - area.x;
         let row = (self.offset + y as usize).min(self.rows.len().saturating_sub(1));
         let len = self.rows.get(row).map_or(0, |r| r.cells.len());
@@ -187,12 +189,19 @@ impl TextView {
         let ((r0, c0), (r1, c1)) = self.range()?;
         let mut out = String::new();
         for r in r0..=r1 {
-            let row = &self.rows[r];
+            // The text can have been rewrapped since the selection was made.
+            let Some(row) = self.rows.get(r) else {
+                break;
+            };
             if r > r0 {
                 out.push_str(row.join);
             }
             let from = if r == r0 { c0 } else { 0 };
-            let to = if r == r1 { c1 } else { row.cells.len() };
+            let to = if r == r1 {
+                c1.min(row.cells.len())
+            } else {
+                row.cells.len()
+            };
             out.extend(row.cells[from.min(to)..to].iter().map(|c| c.ch));
         }
         Some(out)

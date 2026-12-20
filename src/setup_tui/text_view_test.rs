@@ -101,3 +101,24 @@ fn osc52_is_base64() {
     assert_eq!(base64(b"foo"), "Zm9v");
     assert_eq!(base64("ä€".as_bytes()), "w6Tigqw=");
 }
+
+#[test]
+fn a_resize_to_no_height_does_not_panic_a_drag() {
+    let mut view = TextView::default();
+    drawn(&mut view, &[Line::raw("abcdef")], 10, 4);
+    // Dragging from before a resize to after one that left no rows (a clamp needs a range).
+    view.selection = Some(((0, 0), (0, 0)));
+    view.dragging = true;
+    view.area = Rect::new(0, 3, 10, 0);
+    view.drag(Position::new(2, 3));
+    assert!(view.release().is_some());
+}
+
+#[test]
+fn a_selection_column_past_a_rewrap_is_kept_in_the_row() {
+    let mut view = TextView::default();
+    // Narrow now, so rows are short, but the selection was made on wide ones.
+    drawn(&mut view, &[Line::raw("abcdefghij")], 4, 4);
+    view.selection = Some(((0, 0), (0, 100)));
+    assert_eq!(view.selected().as_deref(), Some("abcd"));
+}
