@@ -99,6 +99,12 @@ pub fn shown_line(text: &str) -> String {
     shown(text).replace('\n', "\\n").replace('\t', "\\t")
 }
 
+/// The first `n` characters of `text`, for a short label: never splits a character, unlike
+/// a byte slice, which panics inside a multi-byte one.
+pub fn short(text: &str, n: usize) -> String {
+    text.chars().take(n).collect()
+}
+
 #[cfg(test)]
 #[path = "sanitize_test.rs"]
 mod tests;
