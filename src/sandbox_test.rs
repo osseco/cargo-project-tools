@@ -15,7 +15,12 @@ fn the_profile_denies_the_network_and_writes_elsewhere() {
     };
     let profile = seatbelt_profile(&w, &Readable::default());
     assert!(profile.contains("(deny network*)"), "{profile}");
+    assert!(profile.contains("(deny appleevent-send)"), "{profile}");
     assert!(profile.contains("(deny file-write*)"), "{profile}");
+    // Raw disks and memory devices are denied after /dev is allowed.
+    let dev = profile.find("(subpath \"/dev\")").unwrap();
+    let disk = profile.find("r?disk").unwrap();
+    assert!(dev < disk, "{profile}");
     assert!(
         profile.contains("(subpath \"/p/targets/tool\")"),
         "{profile}"
