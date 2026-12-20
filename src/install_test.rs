@@ -549,3 +549,31 @@ fn stamp_depends_on_dependency_overrides() {
     assert_ne!(key(&tool()), key(&with("=1.0.1")));
     assert_ne!(key(&with("=1.0.1")), key(&with("=1.0.2")));
 }
+
+#[test]
+fn a_stamp_binary_name_must_stay_in_bin() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = Project {
+        root: tmp.path().to_path_buf(),
+    };
+    let stamp = project.stamp_path("t");
+    fs::create_dir_all(stamp.parent().unwrap()).unwrap();
+    let write = |bins: &[&str]| {
+        fs::write(
+            &stamp,
+            serde_json::to_string(&Stamp {
+                key: "k".into(),
+                bins: bins.iter().map(|b| b.to_string()).collect(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    };
+    write(&["t"]);
+    assert_eq!(installed_bins(&project, "t").unwrap(), ["t"]);
+    // A stamp from a cache could name anything; `remove` deletes what it names.
+    write(&["../escape"]);
+    assert!(installed_bins(&project, "t").is_err());
+    write(&["/absolute"]);
+    assert!(installed_bins(&project, "t").is_err());
+}
