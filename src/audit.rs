@@ -11,6 +11,7 @@ use crate::config::{AuditIgnore, IgnoreEntry, SELF_AUDIT_IGNORE};
 use crate::graph::Built;
 use crate::output::{self, Record, Severity, say};
 use crate::project::TOOLS_DIR;
+use crate::sanitize::shown_line;
 use crate::source::registry::{self, IndexCache};
 
 /// Kind of the warning for an advisory matched on a git package by name and version only.
@@ -204,10 +205,10 @@ pub fn evaluate_self(found: &[(Package, Advisory)], ignore: &AuditIgnore, today:
         if let Some(entry) = ignores.matches(advisory) {
             say!(
                 "  ignored  {} {}@{}: {}",
-                advisory.id,
-                package.name,
+                shown_line(&advisory.id),
+                shown_line(&package.name),
                 package.version,
-                entry.reason
+                shown_line(&entry.reason)
             );
             continue;
         }
@@ -215,10 +216,10 @@ pub fn evaluate_self(found: &[(Package, Advisory)], ignore: &AuditIgnore, today:
         let fix = format!("upgrade cargo-{SUBCOMMAND}, or ignore it in {file}");
         say!(
             "  error    {} {}@{}: {}\n           fix: {fix}",
-            advisory.id,
-            package.name,
+            shown_line(&advisory.id),
+            shown_line(&package.name),
             package.version,
-            advisory.title
+            shown_line(&advisory.title)
         );
         output::emit(Record::Advisory {
             tool: tool.clone(),
@@ -238,7 +239,7 @@ pub fn evaluate_self(found: &[(Package, Advisory)], ignore: &AuditIgnore, today:
     for entry in ignores.unused() {
         say!(
             "  warning: unused ignore {} in {SELF_AUDIT_IGNORE}; remove it",
-            entry.id
+            shown_line(&entry.id)
         );
         output::emit(Record::IgnoreUnused {
             tool: tool.clone(),
@@ -372,8 +373,10 @@ impl<'a> Ignores<'a> {
             match &entry.expires {
                 Some(exp) if exp.as_str() < today => {
                     say!(
-                        "  warning: ignore for {} expired on {exp} ({tool})",
-                        entry.id
+                        "  warning: ignore for {} expired on {} ({})",
+                        shown_line(&entry.id),
+                        shown_line(exp),
+                        shown_line(tool)
                     );
                     output::emit(Record::IgnoreExpired {
                         tool: tool.to_string(),
@@ -458,10 +461,10 @@ pub fn evaluate(
         if let Some(entry) = ignores.matches(&v.advisory) {
             say!(
                 "  ignored  {} {}@{}: {}",
-                v.advisory.id,
-                v.package.name,
+                shown_line(&v.advisory.id),
+                shown_line(&v.package.name),
                 v.package.version,
-                entry.reason
+                shown_line(&entry.reason)
             );
             continue;
         }
@@ -483,9 +486,10 @@ pub fn evaluate(
                 v.advisory.affected.clone(),
             );
             say!(
-                "  error    {} {name}@{version}: {}\n           patched: {}",
-                v.advisory.id,
-                v.advisory.title,
+                "  error    {} {}@{version}: {}\n           patched: {}",
+                shown_line(&v.advisory.id),
+                shown_line(name),
+                shown_line(&v.advisory.title),
                 v.patched
                     .iter()
                     .map(ToString::to_string)
@@ -493,7 +497,7 @@ pub fn evaluate(
                     .join(" or ")
             );
         }
-        say!("           fix: {fix}");
+        say!("           fix: {}", shown_line(&fix));
     }
 
     for (kind, list) in &report.warnings {
@@ -503,10 +507,10 @@ pub fn evaluate(
             {
                 say!(
                     "  ignored  {} {}@{} ({kind}): {}",
-                    adv.id,
-                    w.package.name,
+                    shown_line(&adv.id),
+                    shown_line(&w.package.name),
                     w.package.version,
-                    entry.reason
+                    shown_line(&entry.reason)
                 );
                 continue;
             }
@@ -526,8 +530,9 @@ pub fn evaluate(
                 affected,
             );
             say!(
-                "  warning  {id} {}@{} ({})",
-                w.package.name,
+                "  warning  {} {}@{} ({})",
+                shown_line(id),
+                shown_line(&w.package.name),
                 w.package.version,
                 w.kind
             );
@@ -536,10 +541,10 @@ pub fn evaluate(
             {
                 say!(
                     "           possibly affected (git source, matched by name and version): {}",
-                    adv.title
+                    shown_line(&adv.title)
                 );
             } else if let Some(fix) = &fix {
-                say!("           fix: {fix}");
+                say!("           fix: {}", shown_line(fix));
             }
         }
     }
@@ -547,7 +552,7 @@ pub fn evaluate(
     for entry in ignores.unused() {
         say!(
             "  warning: unused ignore {} in audit-ignore.toml ({tool}); remove it",
-            entry.id
+            shown_line(&entry.id)
         );
         output::emit(Record::IgnoreUnused {
             tool: tool.to_string(),

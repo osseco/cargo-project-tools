@@ -1032,7 +1032,10 @@ fn audit_before_review(
     if fix {
         let (moved, left) = setup.fix_advisories()?;
         for (dep, from, to) in &moved {
-            say!("  {dep} {from} -> {to}, which fixes its advisories");
+            say!(
+                "  {} {from} -> {to}, which fixes its advisories",
+                sanitize::shown_line(dep)
+            );
         }
         for (dep, version) in &left {
             say!("  {dep} {version}: no semver-compatible version fixes every advisory");
