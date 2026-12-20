@@ -36,6 +36,9 @@ pub fn agent() -> Result<&'static ureq::Agent> {
     let agent = ureq::Agent::config_builder()
         .user_agent(USER_AGENT)
         .proxy(ureq::Proxy::try_from_env())
+        // Every URL we fetch is https, and so is every redirect: without this, a
+        // redirect to a plain http URL would be followed.
+        .https_only(true)
         .tls_config(tls.build())
         .build()
         .new_agent();
@@ -83,4 +86,15 @@ pub fn get_conditional(url: &str, etag: Option<&str>) -> Result<Fetched> {
         .map(str::to_string);
     let bytes = read_body(url, &mut resp)?;
     Ok(Fetched::Body { bytes, etag })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_agent_never_speaks_plain_http() {
+        // Covers redirects too: a plain http location is refused rather than followed.
+        assert!(agent().unwrap().config().https_only());
+    }
 }
