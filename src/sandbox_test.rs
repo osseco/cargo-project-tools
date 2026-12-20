@@ -40,6 +40,10 @@ fn bwrap_binds_only_what_is_writable() {
     let line = args.join(" ");
     assert!(line.starts_with("--ro-bind / / "), "{line}");
     assert!(line.contains("--unshare-net"), "{line}");
+    // A fresh /proc of its own pid namespace, and no terminal signals.
+    assert!(line.contains("--unshare-pid"), "{line}");
+    assert!(line.contains("--proc /proc"), "{line}");
+    assert!(line.contains("--new-session"), "{line}");
     assert!(
         line.contains("--bind /p/targets/tool /p/targets/tool"),
         "{line}"
