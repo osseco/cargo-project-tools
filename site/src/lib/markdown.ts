@@ -11,6 +11,11 @@ export function slugify(text: string): string {
 
 const marked = new Marked({
   renderer: {
+    // The HTML goes into the page as it is: docs are trusted today, but raw HTML in
+    // Markdown (inline or a block) is dropped, so a doc from elsewhere can't inject any.
+    html() {
+      return "";
+    },
     heading({ tokens, depth, text }) {
       const inner = this.parser.parseInline(tokens);
       return `<h${depth} id="${slugify(text)}">${inner}</h${depth}>\n`;
