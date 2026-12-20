@@ -47,7 +47,7 @@ pub enum Command {
     Review(ReviewArgs),
     /// Check installed binaries against the checksums `install` recorded.
     Verify(VerifyArgs),
-    /// Audit every tool's Cargo.lock against the RustSec advisory database.
+    /// Audit every tool's Cargo.lock against the `RustSec` advisory database.
     Audit(AuditArgs),
     /// Manage the advisory database used by `audit`.
     #[command(subcommand)]

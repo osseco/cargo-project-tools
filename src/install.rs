@@ -711,36 +711,33 @@ fn install_one(
         Stage::Review | Stage::Diff => None,
     };
     let reused = prepared.is_some();
-    let (checkout, vendored) = match prepared {
-        Some(p) => {
-            say!("Using the source and dependencies `check` prepared");
-            p
+    let (checkout, vendored) = if let Some(p) = prepared {
+        say!("Using the source and dependencies `check` prepared");
+        p
+    } else {
+        if opts.stage == Stage::Install && args.offline && current.is_some() {
+            bail!(
+                "isn't prepared for an offline install; `check` skips tools that are up to \
+                 date, so run `cargo project-tools check --force` first"
+            );
         }
-        None => {
-            if opts.stage == Stage::Install && args.offline && current.is_some() {
-                bail!(
-                    "isn't prepared for an offline install; `check` skips tools that are up to \
-                     date, so run `cargo project-tools check --force` first"
-                );
-            }
-            if opts.stage == Stage::Install && args.offline {
-                bail!(
-                    "isn't prepared for an offline install; run `cargo project-tools check` with \
-                     the same lock, settings and targets first"
-                );
-            }
-            forget_prepared(&target_dir)?;
-            let checkout = source::checkout(
-                project,
-                name,
-                &Origin::of(tool),
-                &tool.dependency_overrides,
-                Dest::Fixed(target_dir.join("src")),
-            )?;
-            checkout.put_lock(&lock_path)?;
-            let vendored = vendor::vendor(project, name, &checkout, args.offline, &[])?;
-            (checkout, vendored)
+        if opts.stage == Stage::Install && args.offline {
+            bail!(
+                "isn't prepared for an offline install; run `cargo project-tools check` with \
+                 the same lock, settings and targets first"
+            );
         }
+        forget_prepared(&target_dir)?;
+        let checkout = source::checkout(
+            project,
+            name,
+            &Origin::of(tool),
+            &tool.dependency_overrides,
+            Dest::Fixed(target_dir.join("src")),
+        )?;
+        checkout.put_lock(&lock_path)?;
+        let vendored = vendor::vendor(project, name, &checkout, args.offline, &[])?;
+        (checkout, vendored)
     };
     anyhow::ensure!(
         checkout.version == tool.version,
@@ -909,15 +906,12 @@ fn run_build(
         dirs: vec![target_dir.to_path_buf()],
         files: Vec::new(),
     };
-    let mut cmd = match sandbox {
-        Some(kind) => {
-            say!("Building {name} {} in {}", tool.version, kind.name());
-            sandbox::wrap(cmd, kind, &writable, &target_dir.join("tmp"))?
-        }
-        None => {
-            say!("Building {name} {} without a sandbox", tool.version);
-            cmd
-        }
+    let mut cmd = if let Some(kind) = sandbox {
+        say!("Building {name} {} in {}", tool.version, kind.name());
+        sandbox::wrap(cmd, kind, &writable, &target_dir.join("tmp"))?
+    } else {
+        say!("Building {name} {} without a sandbox", tool.version);
+        cmd
     };
     if !tool.dependency_overrides.is_empty() {
         let list: Vec<String> = tool

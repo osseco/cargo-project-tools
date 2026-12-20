@@ -54,7 +54,7 @@ pub fn hidden(c: char) -> bool {
         | 0xe0100..=0xe01ef
         // Private use.
         | 0xe000..=0xf8ff
-        | 0xf0000..=0x10ffff
+        | 0x000f_0000..=0x0010_ffff
         // Noncharacters (those in planes 15 and 16 are private use above).
         | 0xfdd0..=0xfdef
     ) || code & 0xfffe == 0xfffe

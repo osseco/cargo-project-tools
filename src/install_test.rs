@@ -563,7 +563,7 @@ fn a_stamp_binary_name_must_stay_in_bin() {
             &stamp,
             serde_json::to_string(&Stamp {
                 key: "k".into(),
-                bins: bins.iter().map(|b| b.to_string()).collect(),
+                bins: bins.iter().map(ToString::to_string).collect(),
             })
             .unwrap(),
         )

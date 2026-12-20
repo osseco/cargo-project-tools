@@ -200,14 +200,13 @@ impl App {
             (false, _) => "view only",
         };
         let item = &self.items[open.item];
-        let name = match (&self.files[open.item], open.showing_override) {
-            (Some(f), true) => f.clone(),
-            _ => {
-                let rel = open.path.strip_prefix(&item.base).unwrap_or(&open.path);
-                match item.kind {
-                    Kind::CargoConfig => rel.display().to_string(),
-                    _ => format!("{}@{}/{}", item.package, item.version, rel.display()),
-                }
+        let name = if let (Some(f), true) = (&self.files[open.item], open.showing_override) {
+            f.clone()
+        } else {
+            let rel = open.path.strip_prefix(&item.base).unwrap_or(&open.path);
+            match item.kind {
+                Kind::CargoConfig => rel.display().to_string(),
+                _ => format!("{}@{}/{}", item.package, item.version, rel.display()),
             }
         };
         let name = match &open.from {

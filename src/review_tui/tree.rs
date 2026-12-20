@@ -171,12 +171,11 @@ fn pulling_script(
         expanded: false,
         warn: Warn::of(path),
     };
-    match script_dir {
-        Some(dir) => walk(dir, 2, idx, item, None, nodes)?,
-        None => {
-            let name = shown(&item.path);
-            nodes.push(file(&item.location, format!("{name}  ← build script")));
-        }
+    if let Some(dir) = script_dir {
+        walk(dir, 2, idx, item, None, nodes)?;
+    } else {
+        let name = shown(&item.path);
+        nodes.push(file(&item.location, format!("{name}  ← build script")));
     }
     for path in &item.pulled.files {
         let rel = path.strip_prefix(&item.base).unwrap_or(path);

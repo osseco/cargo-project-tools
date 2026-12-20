@@ -91,7 +91,7 @@ fn held_lines_wait_for_the_screen_to_close() {
         say!("kept {}", 1);
         note("note: kept too".into());
         assert_eq!(
-            HELD.with_borrow(|h| h.clone()),
+            HELD.with_borrow(Clone::clone),
             [
                 (false, "kept 1".to_string()),
                 (true, "note: kept too".to_string())
@@ -99,7 +99,7 @@ fn held_lines_wait_for_the_screen_to_close() {
         );
     }
     assert!(!holding());
-    assert!(HELD.with_borrow(|h| h.is_empty()));
+    assert!(HELD.with_borrow(Vec::is_empty));
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn sandbox_records_name_the_tool_and_setting() {
         tool_version: "1.0.0".into(),
         sandbox: "sandbox-exec".into(),
         bins: vec!["t".into()],
-        dependency_overrides: Default::default(),
+        dependency_overrides: std::collections::BTreeMap::new(),
     };
     assert_eq!(
         line(&built),

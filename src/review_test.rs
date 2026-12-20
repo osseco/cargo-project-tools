@@ -469,7 +469,7 @@ fn decisions_carried_over_for_several_versions_keep_every_entry() {
     let version = |v: &str, pin: &str| {
         let pkg = tmp.path().join("vendor").join(format!("rustix-{v}"));
         fs::create_dir_all(&pkg).unwrap();
-        fs::write(pkg.join("build.rs"), format!("fn main() {{ v{} }}", pin)).unwrap();
+        fs::write(pkg.join("build.rs"), format!("fn main() {{ v{pin} }}")).unwrap();
         let mut item = script_version(tmp.path(), "rustix", v, "", pin);
         item.location = pkg.join("build.rs");
         item.hash = script_hash(&pkg, &item.location, &Pulled::default(), true).unwrap();
@@ -1266,7 +1266,7 @@ fn decisions_are_read_from_other_tools() {
     }
     fs::create_dir_all(crates.join("no-file")).unwrap();
 
-    let tools = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let tools = |t: &[&str]| t.iter().map(ToString::to_string).collect::<Vec<_>>();
     let ring = script(tmp.path(), "ring", "h");
     // Tools that decided differently give nothing to start from.
     let known = known_elsewhere(&crates, "me", &tools(&["alpha", "beta", "me", "broken"]));
@@ -2012,7 +2012,7 @@ fn a_spec_that_matches_nothing_pending_says_why() {
 #[test]
 fn changed_files_names_what_is_built_and_counts_the_rest() {
     let changes = |built: &[&str], not_built: usize| previous::Changes {
-        built: built.iter().map(|s| s.to_string()).collect(),
+        built: built.iter().map(ToString::to_string).collect(),
         not_built: vec!["tests/t.rs".to_string(); not_built],
     };
     assert_eq!(

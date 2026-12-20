@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use super::*;
 
-const DAY: Duration = Duration::from_secs(86_400);
+const DAY: Duration = Duration::from_hours(24);
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
 fn state(fetched_at: u64) -> State {
@@ -137,6 +137,11 @@ fn describes_state() {
 
 const NOW: u64 = 1_000_000;
 
+// The callers take a `get` closure that returns `Result<Fetched>`, so keep its shape.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the callers pass it where a Result is expected"
+)]
 fn body(ids: &[&str], etag: &str) -> Result<Fetched> {
     Ok(Fetched::Body {
         bytes: tarball_with(ids),

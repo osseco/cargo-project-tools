@@ -324,7 +324,7 @@ fn stub_paths(manifest: &str) -> Result<Vec<PathBuf>> {
     }
     for kind in ["bin", "example", "test", "bench"] {
         if let Some(arr) = doc.get(kind).and_then(|v| v.as_array_of_tables()) {
-            for t in arr.iter() {
+            for t in arr {
                 if let Some(p) = t.get("path").and_then(|p| p.as_str()) {
                     push(p)?;
                 }
@@ -397,7 +397,7 @@ fn apply_overrides(checkout: &Checkout, overrides: &Overrides) -> Result<()> {
                 let inherits = item
                     .as_table_like()
                     .and_then(|d| d.get("workspace"))
-                    .and_then(|w| w.as_bool())
+                    .and_then(toml_edit::Item::as_bool)
                     == Some(true);
                 if inherits {
                     inherited = true;

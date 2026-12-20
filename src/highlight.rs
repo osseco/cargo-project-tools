@@ -167,18 +167,15 @@ fn rust_line(line: &[char], state: &mut State, out: &mut Row) {
             } else {
                 Some(i + 2).filter(|&k| line.get(k) == Some(&'\''))
             };
-            match close {
-                Some(k) => {
-                    out.push(i, k + 1, STRING);
-                    i = k + 1;
-                }
-                None => {
-                    let end = word_end(line, i + 1);
-                    out.push(i, end, KEYWORD);
-                    i = end.max(i + 1);
-                }
+            if let Some(k) = close {
+                out.push(i, k + 1, STRING);
+                i = k + 1;
+            } else {
+                let end = word_end(line, i + 1);
+                out.push(i, end, KEYWORD);
+                i = end.max(i + 1);
             }
-        } else if c == '#' && matches!(line.get(i + 1), Some('[') | Some('!')) {
+        } else if c == '#' && matches!(line.get(i + 1), Some('[' | '!')) {
             let mut depth = 0;
             let mut end = n;
             for (k, ch) in line.iter().enumerate().skip(i) {
@@ -216,7 +213,7 @@ fn rust_line(line: &[char], state: &mut State, out: &mut Row) {
                 out.push(i, quote + 1, STRING);
                 *state = State::Str(Some(hashes));
                 i = quote + 1;
-            } else if word == "b" && matches!(line.get(end), Some('"') | Some('\'')) {
+            } else if word == "b" && matches!(line.get(end), Some('"' | '\'')) {
                 out.push(i, end, STRING);
                 i = end;
             } else {
@@ -240,16 +237,13 @@ fn toml_line(line: &[char], state: &mut State, out: &mut Row) {
     let mut i = 0;
     if let State::Multi(q) = *state {
         let triple: String = [q; 3].iter().collect();
-        match (0..n).find(|&k| at(line, k, &triple)) {
-            Some(k) => {
-                out.push(0, k + 3, STRING);
-                *state = State::Code;
-                i = k + 3;
-            }
-            None => {
-                out.push(0, n, STRING);
-                return;
-            }
+        if let Some(k) = (0..n).find(|&k| at(line, k, &triple)) {
+            out.push(0, k + 3, STRING);
+            *state = State::Code;
+            i = k + 3;
+        } else {
+            out.push(0, n, STRING);
+            return;
         }
     } else {
         let start = line.iter().take_while(|c| c.is_whitespace()).count();
@@ -281,16 +275,13 @@ fn toml_line(line: &[char], state: &mut State, out: &mut Row) {
         if c == '"' || c == '\'' {
             let triple: String = [c; 3].iter().collect();
             if at(line, i, &triple) {
-                match (i + 3..n).find(|&k| at(line, k, &triple)) {
-                    Some(k) => {
-                        out.push(i, k + 3, STRING);
-                        i = k + 3;
-                    }
-                    None => {
-                        out.push(i, n, STRING);
-                        *state = State::Multi(c);
-                        return;
-                    }
+                if let Some(k) = (i + 3..n).find(|&k| at(line, k, &triple)) {
+                    out.push(i, k + 3, STRING);
+                    i = k + 3;
+                } else {
+                    out.push(i, n, STRING);
+                    *state = State::Multi(c);
+                    return;
                 }
                 continue;
             }

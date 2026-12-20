@@ -191,7 +191,7 @@ pub fn changes(item: &Item, old: &OldCopy) -> Result<Changes> {
     let old_location = old.location(item);
     let old_pulled = match item.kind {
         Kind::BuildScript if old_location.is_file() => pulled_by(&old.base, &old_location)?,
-        _ => Default::default(),
+        _ => build_files::Pulled::default(),
     };
     paths.extend(covered(item.kind, &old.base, &old_location, &old_pulled)?);
     let built = if item.kind.whole_crate() {

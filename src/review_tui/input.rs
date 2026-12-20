@@ -59,7 +59,7 @@ impl App {
         match key.code {
             KeyCode::Char('h') | KeyCode::Left => dialog.cursor = dialog.cursor.saturating_sub(1),
             KeyCode::Char('l') | KeyCode::Right | KeyCode::Tab => {
-                dialog.cursor = (dialog.cursor + 1).min(answers.len() - 1)
+                dialog.cursor = (dialog.cursor + 1).min(answers.len() - 1);
             }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let answer = answers[dialog.cursor];
@@ -109,10 +109,10 @@ impl App {
     fn radio_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Char('h') | KeyCode::Left => {
-                self.radio_cursor = self.radio_cursor.saturating_sub(1)
+                self.radio_cursor = self.radio_cursor.saturating_sub(1);
             }
             KeyCode::Char('l') | KeyCode::Right => {
-                self.radio_cursor = (self.radio_cursor + 1).min(RADIOS.len() - 1)
+                self.radio_cursor = (self.radio_cursor + 1).min(RADIOS.len() - 1);
             }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 if let Some(item) = self.selected_item() {
@@ -124,15 +124,8 @@ impl App {
     }
 
     fn button_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Char('h') | KeyCode::Left => {
-                self.button_cursor = self.button_cursor.saturating_sub(1)
-            }
-            KeyCode::Char('l') | KeyCode::Right => {
-                self.button_cursor = (self.button_cursor + 1).min(BUTTONS.len() - 1)
-            }
-            KeyCode::Enter | KeyCode::Char(' ') => self.press(BUTTONS[self.button_cursor]),
-            _ => {}
+        if let Some(button) = crate::keys::button(&mut self.button_cursor, &BUTTONS, key.code) {
+            self.press(button);
         }
     }
 

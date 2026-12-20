@@ -5,9 +5,9 @@ use toml_edit::{Document, Table, TableLike};
 
 /// The 1-based line `offset` is on.
 fn line_at(text: &str, offset: usize) -> usize {
-    1 + text.as_bytes()[..offset.min(text.len())]
-        .iter()
-        .filter(|&&b| b == b'\n')
+    // One segment per line, so the count is the line number.
+    text.as_bytes()[..offset.min(text.len())]
+        .split(|&b| b == b'\n')
         .count()
 }
 
