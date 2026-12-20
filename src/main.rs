@@ -8,6 +8,7 @@ mod graph;
 mod highlight;
 mod inspect;
 mod install;
+mod keys;
 mod lock;
 mod net;
 mod output;
@@ -115,7 +116,6 @@ fn run() -> Result<ExitCode> {
     }
 
     match cli.command {
-        Command::Init(_) => unreachable!(),
         Command::Add(args) => add(&project, &config, args)?,
         Command::Remove { name } => remove(&project, &config, &name)?,
         Command::Upgrade(args) => upgrade(&project, &config, args)?,
@@ -133,13 +133,14 @@ fn run() -> Result<ExitCode> {
                 project.advisory_db().display()
             );
         }
-        Command::List => list(&project, &config)?,
+        Command::List => list(&project, &config),
         Command::Inspect(args) => inspect(&project, &config, args)?,
         Command::SelfUpdate { .. }
         | Command::SelfUse { .. }
         | Command::SelfList
         | Command::SelfAvailable
-        | Command::SelfCheck => unreachable!(),
+        | Command::SelfCheck
+        | Command::Init(_) => unreachable!(),
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -157,9 +158,10 @@ fn init(args: &InitArgs) -> Result<()> {
         };
         fs::write(&path, config::template_with(targets.as_deref()))?;
         say!("Created {}", path.display());
-        match targets {
-            Some(t) => say!("Targets: {}", t.join(", ")),
-            None => say!("Targets: all"),
+        if let Some(t) = targets {
+            say!("Targets: {}", t.join(", "));
+        } else {
+            say!("Targets: all");
         }
     }
     project.ensure_layout()?;
@@ -374,56 +376,53 @@ fn inspect(project: &Project, config: &Config, args: InspectArgs) -> Result<()> 
         .tool
         .get(name)
         .filter(|_| req.is_none() && args.source.git.is_none());
-    let (checkout, origin, features, default_features, targets) = match configured {
-        Some(tool) => {
-            let ours = lock::load(&project.lock_path(name))?;
-            lock::check_root(&ours, name, &tool.version)?;
-            let origin = Origin::of(tool);
-            let checkout = source::checkout(
-                project,
-                name,
-                &origin,
-                &tool.dependency_overrides,
-                inspect_dest(project, name),
-            )?;
-            checkout.put_lock(&project.lock_path(name))?;
-            let (features, default_features) =
-                if args.features.is_empty() && !args.no_default_features {
-                    (tool.features.clone(), tool.default_features != Some(false))
-                } else {
-                    (args.features.clone(), !args.no_default_features)
-                };
-            (
-                checkout,
-                origin,
-                features,
-                default_features,
-                config.targets_for(tool),
-            )
+    let (checkout, origin, features, default_features, targets) = if let Some(tool) = configured {
+        let ours = lock::load(&project.lock_path(name))?;
+        lock::check_root(&ours, name, &tool.version)?;
+        let origin = Origin::of(tool);
+        let checkout = source::checkout(
+            project,
+            name,
+            &origin,
+            &tool.dependency_overrides,
+            inspect_dest(project, name),
+        )?;
+        checkout.put_lock(&project.lock_path(name))?;
+        let (features, default_features) = if args.features.is_empty() && !args.no_default_features
+        {
+            (tool.features.clone(), tool.default_features != Some(false))
+        } else {
+            (args.features.clone(), !args.no_default_features)
+        };
+        (
+            checkout,
+            origin,
+            features,
+            default_features,
+            config.targets_for(tool),
+        )
+    } else {
+        if config.tool.contains_key(name) {
+            say!("note: {name} is configured; inspecting the given version or source instead");
         }
-        None => {
-            if config.tool.contains_key(name) {
-                say!("note: {name} is configured; inspecting the given version or source instead");
-            }
-            let origin = origin_of(req, &args.source)?;
-            let checkout = source::checkout(
-                project,
-                name,
-                &origin,
-                &source::Overrides::new(),
-                inspect_dest(project, name),
-            )?;
-            let (lock_text, _) =
-                lock::shipped_or_generated(&checkout.manifest_path(), &checkout.lock_path(), &[])?;
-            lock::check_root(&lock::parse(&lock_text)?, name, &checkout.version)?;
-            (
-                checkout,
-                origin,
-                args.features.clone(),
-                !args.no_default_features,
-                config.settings.targets.as_deref(),
-            )
-        }
+        let origin = origin_of(req, &args.source)?;
+        let checkout = source::checkout(
+            project,
+            name,
+            &origin,
+            &source::Overrides::new(),
+            inspect_dest(project, name),
+        )?;
+        let (lock_text, _) =
+            lock::shipped_or_generated(&checkout.manifest_path(), &checkout.lock_path(), &[])?;
+        lock::check_root(&lock::parse(&lock_text)?, name, &checkout.version)?;
+        (
+            checkout,
+            origin,
+            args.features.clone(),
+            !args.no_default_features,
+            config.settings.targets.as_deref(),
+        )
     };
     let (auditor, _) = load_auditor(project, config, advisory_db::Policy::Auto)?;
     let ignore = AuditIgnore::load(&project.audit_ignore_path(name))?;
@@ -758,16 +757,13 @@ fn move_tool(
     let manifest = checkout.manifest_path();
     let lock_path = checkout.lock_path();
 
-    let shipped = match checkout.shipped_lock()? {
-        Some(text) => {
-            let shipped = lock::parse(&text)?;
-            lock::check_root(&shipped, name, &checkout.version)?;
-            shipped
-        }
-        None => {
-            lock::reseed(&manifest, &lock_path, &project.lock_path(name), &[])?;
-            lock::load(&lock_path)?
-        }
+    let shipped = if let Some(text) = checkout.shipped_lock()? {
+        let shipped = lock::parse(&text)?;
+        lock::check_root(&shipped, name, &checkout.version)?;
+        shipped
+    } else {
+        lock::reseed(&manifest, &lock_path, &project.lock_path(name), &[])?;
+        lock::load(&lock_path)?
     };
 
     // Keep dependency bumps we made that the new lock doesn't already include. A lock seeded
@@ -785,19 +781,18 @@ fn move_tool(
                 to.to_string(),
             ],
         );
-        match ok {
-            Ok(()) => say!(
+        if let Ok(()) = ok {
+            say!(
                 "  kept {} {to} (new lock has {from})",
                 sanitize::shown_line(&dep)
-            ),
-            Err(_) => {
-                fs::write(&lock_path, backup)?;
-                say!(
-                    "  dropped {} {to}: does not resolve with {name} {}",
-                    sanitize::shown_line(&dep),
-                    checkout.version
-                );
-            }
+            );
+        } else {
+            fs::write(&lock_path, backup)?;
+            say!(
+                "  dropped {} {to}: does not resolve with {name} {}",
+                sanitize::shown_line(&dep),
+                checkout.version
+            );
         }
     }
     Ok(checkout)
@@ -818,29 +813,26 @@ fn update(project: &Project, config: &Config, args: UpdateArgs) -> Result<()> {
 
     let moved = moved_origin(tool, args.version.as_deref(), args.latest)?;
     // A full checkout rather than a scratch project: the review needs the real build scripts.
-    let checkout = match &moved {
-        Some(origin) => {
-            let published = published_lock(project, name, tool);
-            move_tool(
-                project,
-                name,
-                origin,
-                &tool.dependency_overrides,
-                &ours,
-                published.as_ref(),
-            )?
-        }
-        None => {
-            let checkout = source::checkout(
-                project,
-                name,
-                &Origin::of(tool),
-                &tool.dependency_overrides,
-                review_dest(project, name),
-            )?;
-            checkout.put_lock(&ours_path)?;
-            checkout
-        }
+    let checkout = if let Some(origin) = &moved {
+        let published = published_lock(project, name, tool);
+        move_tool(
+            project,
+            name,
+            origin,
+            &tool.dependency_overrides,
+            &ours,
+            published.as_ref(),
+        )?
+    } else {
+        let checkout = source::checkout(
+            project,
+            name,
+            &Origin::of(tool),
+            &tool.dependency_overrides,
+            review_dest(project, name),
+        )?;
+        checkout.put_lock(&ours_path)?;
+        checkout
     };
     let (features, default_features, features_changed) = updated_features(tool, &args);
     let features_only =
@@ -1502,7 +1494,7 @@ fn audit_before_install(
     Ok(())
 }
 
-fn list(project: &Project, config: &Config) -> Result<()> {
+fn list(project: &Project, config: &Config) {
     for (name, tool) in &config.tool {
         let source = tool.git.as_deref().unwrap_or("crates.io");
         let has_lock = project.lock_path(name).is_file();
@@ -1518,7 +1510,6 @@ fn list(project: &Project, config: &Config) -> Result<()> {
             if built { " [installed]" } else { "" }
         );
     }
-    Ok(())
 }
 
 #[cfg(test)]

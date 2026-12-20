@@ -331,8 +331,7 @@ impl App {
             match fs::read(self.crate_dir.join(rel)) {
                 Ok(ours) if ours == bytes => {}
                 Ok(_) => bail!(
-                    "{} appeared during the review and differs from the override it would copy",
-                    rel
+                    "{rel} appeared during the review and differs from the override it would copy"
                 ),
                 Err(_) => {
                     text::write_override(&self.crate_dir, rel, &bytes)?;
@@ -725,7 +724,9 @@ impl App {
                 Saved::NeedsYes => self.ask(Ask::Overwrite(None)),
                 // An error leaves the edits, and its message, in place.
                 Saved::No if !self.modified() => {
-                    self.say("nothing to save: choose Override and edit the build script or config")
+                    self.say(
+                        "nothing to save: choose Override and edit the build script or config",
+                    );
                 }
                 _ => {}
             },

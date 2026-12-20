@@ -398,7 +398,7 @@ struct Line<'a> {
     record: &'a Record,
 }
 
-/// Compact JSON that also writes as `\uXXXX` what serde_json leaves as is but a terminal
+/// Compact JSON that also writes as `\uXXXX` what `serde_json` leaves as is but a terminal
 /// could act on or hide: DEL, C1 controls (U+009B starts an escape sequence), and the
 /// characters `sanitize::hidden` flags (bidi controls, zero-width characters, line and
 /// paragraph separators, …). The values stay the same.

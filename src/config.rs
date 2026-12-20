@@ -81,7 +81,7 @@ pub struct Settings {
     pub targets: Option<Vec<String>>,
 }
 
-const DEFAULT_ADVISORY_DB_MAX_AGE: Duration = Duration::from_secs(86_400);
+const DEFAULT_ADVISORY_DB_MAX_AGE: Duration = Duration::from_hours(24);
 
 impl Settings {
     pub fn advisory_db_max_age(&self) -> Result<Duration> {

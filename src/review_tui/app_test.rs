@@ -35,7 +35,12 @@ fn draw(app: &mut App) -> String {
     buffer
         .content()
         .chunks(width)
-        .map(|row| row.iter().map(|c| c.symbol()).collect::<String>() + "\n")
+        .map(|row| {
+            row.iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect::<String>()
+                + "\n"
+        })
         .collect()
 }
 
@@ -511,6 +516,8 @@ fn app_knowing(dir: &Path, items: Vec<Item>, known: Vec<Option<Known>>) -> App {
     App::new("tool", &pending, &known, &dir.join("crates/tool")).unwrap()
 }
 
+// The call sites pass it in a list of `Option<Known>`.
+#[expect(clippy::unnecessary_wraps, reason = "the call sites take an Option")]
 fn known(tool: &str, action: Action, file: Option<PathBuf>) -> Option<Known> {
     Some(Known {
         tool: tool.into(),

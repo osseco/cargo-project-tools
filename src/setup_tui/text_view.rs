@@ -229,20 +229,17 @@ fn wrap(lines: &[Line], width: usize) -> Vec<Row> {
                 rows.push(Row { cells, join });
                 break;
             }
-            match cells[1..=width].iter().rposition(|c| c.ch == ' ') {
-                Some(i) => {
-                    let rest = cells.split_off(i + 1);
-                    rows.push(Row { cells, join });
-                    // The space the wrap takes.
-                    cells = rest[1..].to_vec();
-                    join = " ";
-                }
-                None => {
-                    let rest = cells.split_off(width);
-                    rows.push(Row { cells, join });
-                    cells = rest;
-                    join = "";
-                }
+            if let Some(i) = cells[1..=width].iter().rposition(|c| c.ch == ' ') {
+                let rest = cells.split_off(i + 1);
+                rows.push(Row { cells, join });
+                // The space the wrap takes.
+                cells = rest[1..].to_vec();
+                join = " ";
+            } else {
+                let rest = cells.split_off(width);
+                rows.push(Row { cells, join });
+                cells = rest;
+                join = "";
             }
         }
     }
@@ -265,7 +262,7 @@ fn base64(bytes: &[u8]) -> String {
         let n = chunk
             .iter()
             .enumerate()
-            .fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
+            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);

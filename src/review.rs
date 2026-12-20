@@ -1230,7 +1230,7 @@ fn decide<'a>(
                 .collect();
             match tui::run(tool, &pending, &hints, crate_dir)? {
                 Some(choices) => {
-                    decided.extend(settle(path, pending, choices, &before, stale, known, root)?)
+                    decided.extend(settle(path, pending, choices, &before, stale, known, root)?);
                 }
                 // Cancelled.
                 None => report(path, &pending, stale, known, root, true)?,
@@ -1659,10 +1659,11 @@ fn report(
                 item.old.as_ref().map(|o| raw(&o.location(item))),
             )),
             spec,
-            entry: text
-                .lines()
-                .map(|l| format!("{}\n", l.trim_start()))
-                .collect(),
+            entry: text.lines().fold(String::new(), |mut s, l| {
+                s.push_str(l.trim_start());
+                s.push('\n');
+                s
+            }),
         });
     }
     let what = match pending.len() {
@@ -1995,7 +1996,7 @@ pub fn apply(decided: &[Decided], crate_dir: &Path) -> Result<String> {
     for d in decided {
         let item = &d.item;
         match d.action {
-            Action::Approve => continue,
+            Action::Approve => {}
             // `check` never decides a placeholder; refuse rather than build it.
             Action::Pending => bail!("{} is still pending", item.describe()),
             Action::Override => {

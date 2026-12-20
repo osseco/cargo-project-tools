@@ -11,7 +11,11 @@ fn drawn(view: &mut TextView, lines: &[Line], width: u16, height: u16) -> Vec<St
     buffer
         .content()
         .chunks(width as usize)
-        .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
+        .map(|row| {
+            row.iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect::<String>()
+        })
         .collect()
 }
 

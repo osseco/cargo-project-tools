@@ -447,9 +447,10 @@ fn include_path(args: TokenStream, pkg_dir: &Path) -> IncludePath {
         return IncludePath::Unknown;
     };
     if out_dir {
-        return match in_out_dir(&expr) {
-            true => IncludePath::Generated,
-            false => IncludePath::Unknown,
+        return if in_out_dir(&expr) {
+            IncludePath::Generated
+        } else {
+            IncludePath::Unknown
         };
     }
     let mut out = String::new();

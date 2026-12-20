@@ -69,7 +69,7 @@ pub enum Fetched {
     },
 }
 
-/// GET with `If-None-Match` when an ETag from an earlier response is known.
+/// GET with `If-None-Match` when an `ETag` from an earlier response is known.
 pub fn get_conditional(url: &str, etag: Option<&str>) -> Result<Fetched> {
     let mut req = agent()?.get(url);
     if let Some(etag) = etag {

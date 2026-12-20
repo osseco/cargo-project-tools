@@ -86,7 +86,7 @@ impl App<'_> {
                 }
             }
             KeyCode::Char(' ') if matches!(row.kind, RowKind::Feature(_) | RowKind::Default) => {
-                self.activate()
+                self.activate();
             }
             KeyCode::Enter | KeyCode::Char(' ') => self.activate(),
             KeyCode::Char('n') => self.next_finding(),
@@ -154,15 +154,8 @@ impl App<'_> {
     }
 
     fn button_key(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Char('h') | KeyCode::Left => {
-                self.button_cursor = self.button_cursor.saturating_sub(1)
-            }
-            KeyCode::Char('l') | KeyCode::Right => {
-                self.button_cursor = (self.button_cursor + 1).min(BUTTONS.len() - 1)
-            }
-            KeyCode::Enter | KeyCode::Char(' ') => self.press(BUTTONS[self.button_cursor]),
-            _ => {}
+        if let Some(button) = crate::keys::button(&mut self.button_cursor, &BUTTONS, key.code) {
+            self.press(button);
         }
     }
 
@@ -174,10 +167,10 @@ impl App<'_> {
         let view = &mut dialog.view;
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                if !dialog.area.contains(at) {
-                    self.dialog = None;
-                } else {
+                if dialog.area.contains(at) {
                     view.press(at);
+                } else {
+                    self.dialog = None;
                 }
             }
             MouseEventKind::Drag(MouseButton::Left) => view.drag(at),

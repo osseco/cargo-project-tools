@@ -96,7 +96,7 @@ fn ensure_with(
         Action::Fetch { required } => match fetch(path, state.as_ref(), now, get) {
             Ok(db) => fetched = db,
             Err(e) if !required => {
-                eprintln!("warning: could not refresh the advisory database: {e:#}")
+                eprintln!("warning: could not refresh the advisory database: {e:#}");
             }
             Err(e) => return Err(e),
         },
@@ -266,7 +266,7 @@ fn describe(state: &State, now: u64) -> String {
         .map_or("unknown commit".to_string(), |c| {
             crate::sanitize::short(c, 12)
         });
-    let mut s = commit.to_string();
+    let mut s = commit;
     if let Some(updated) = state.updated_at {
         s.push_str(&format!(
             ", updated {} ago",
@@ -292,8 +292,7 @@ fn age(secs: u64) -> String {
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_secs())
 }
 
 #[cfg(test)]

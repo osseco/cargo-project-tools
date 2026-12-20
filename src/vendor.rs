@@ -64,7 +64,7 @@ pub fn vendor(
 }
 
 /// When every vendored file was last modified, as far as cargo can tell.
-const SETTLED: Duration = Duration::from_secs(946_684_800); // 2000-01-01
+const SETTLED: Duration = Duration::from_hours(262_968); // 2000-01-01
 
 /// Give every vendored file the same old modification time. Vendoring copies them afresh,
 /// so build scripts that watch their files would otherwise run again on every install and
@@ -127,10 +127,10 @@ fn source_config(snippet: &str, has_deps: bool) -> Result<Option<String>> {
     if doc.keys().any(|k| k != "source") {
         bail!("`cargo vendor` printed more than source replacement:\n{snippet}");
     }
-    if !doc
+    if doc
         .get("source")
         .and_then(|s| s.get("vendored-sources"))
-        .is_some_and(|v| v.get("directory").is_some())
+        .is_none_or(|v| v.get("directory").is_none())
     {
         bail!("`cargo vendor` printed no vendored source:\n{snippet}");
     }

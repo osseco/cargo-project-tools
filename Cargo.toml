@@ -33,3 +33,28 @@ ureq = "3.5.2"
 strip = "symbols"
 lto = "thin"
 codegen-units = 1
+
+[lints.rust]
+# Nothing here needs unsafe; keep it that way.
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Noisy for this codebase, or for what it does on purpose:
+similar_names = "allow"         # audit/vendor/checkout pairs
+struct_excessive_bools = "allow" # clap flag structs
+too_many_lines = "allow"        # TUI render and input functions
+cast_possible_truncation = "allow" # terminal coordinates are u16 by nature
+cast_possible_wrap = "allow"     # bounded date arithmetic
+cast_sign_loss = "allow"
+needless_pass_by_value = "allow" # clap and record constructors take owned values
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+# `format!` reads better than `write!` when a line mixes text and values.
+format_push_string = "allow"
+# Test style: `assert!(x.is_empty())` says what it means.
+assert_is_empty = "allow"
+# Fields like `_tmp` are held for their effect, and read on purpose.
+used_underscore_binding = "allow"

@@ -129,7 +129,8 @@ pub fn tool(dir: &Path, version: &str, deps: &[(&str, &str)]) -> PathBuf {
     let deps: String = deps
         .iter()
         .map(|(n, r)| format!("{n} = \"{r}\"\n"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     tool_with(dir, version, &format!("[dependencies]\n{deps}"))
 }
 
