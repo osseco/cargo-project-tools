@@ -260,3 +260,30 @@ fn dependency_overrides_are_read_and_checked() {
         );
     }
 }
+
+#[test]
+fn windows_reserved_names_are_recognized() {
+    for reserved in [
+        "con",
+        "CON",
+        "nul.txt",
+        "aux.tar.gz",
+        "COM1",
+        "lpt9",
+        "conin$",
+        "a:b",
+    ] {
+        assert!(reserved_component(reserved), "{reserved}");
+    }
+    for ok in [
+        "console",
+        "null",
+        "auxiliary",
+        "com10",
+        "comx",
+        "serde",
+        "ripgrep-14",
+    ] {
+        assert!(!reserved_component(ok), "{ok}");
+    }
+}
