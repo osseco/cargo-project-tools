@@ -213,6 +213,20 @@ fn an_overridden_manifest_must_not_be_a_link() {
     assert!(format!("{err:#}").contains("is a link"), "{err:#}");
 }
 
+#[cfg(unix)]
+#[test]
+fn an_isolated_manifest_must_not_be_a_link() {
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("real.toml"), "[package]\nname = \"tool\"\n").unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("real.toml"), tmp.path().join("Cargo.toml"))
+        .unwrap();
+    let err = isolate_workspace(&package_checkout(tmp.path())).unwrap_err();
+    assert!(format!("{err:#}").contains("is a link"), "{err:#}");
+    // The file it points at is untouched.
+    let real = fs::read_to_string(tmp.path().join("real.toml")).unwrap();
+    assert!(!real.contains("workspace"), "{real}");
+}
+
 #[test]
 fn a_lock_moves_past_an_exact_requirement_once_it_is_overridden() {
     use crate::test_registry::{Registry, tool};

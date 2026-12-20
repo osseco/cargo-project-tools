@@ -347,8 +347,9 @@ fn isolate_workspace(checkout: &Checkout) -> Result<()> {
         return Ok(());
     }
     let path = checkout.manifest_path();
-    let text = fs::read_to_string(&path)?;
-    let mut doc: toml_edit::DocumentMut = text.parse()?;
+    // A clone can have Cargo.toml as a link, and writing through it would change the file it
+    // points at.
+    let mut doc = editable_manifest(&path)?;
     if !doc.contains_key("workspace") {
         doc.insert("workspace", toml_edit::Item::Table(toml_edit::Table::new()));
         fs::write(&path, doc.to_string())?;
