@@ -87,3 +87,20 @@ fn a_failed_command_carries_its_exit_code() {
         "{err}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn only_an_executable_file_can_be_run() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let plain = tmp.path().join("plain");
+    fs::write(&plain, "").unwrap();
+    fs::set_permissions(&plain, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(!is_executable(&plain));
+    fs::set_permissions(&plain, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(is_executable(&plain));
+    // A directory, even one with a name that looks like a program.
+    assert!(!is_executable(tmp.path()));
+    assert!(!is_executable(&tmp.path().join("absent")));
+}
