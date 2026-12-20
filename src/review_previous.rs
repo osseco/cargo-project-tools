@@ -108,7 +108,11 @@ fn fetch_one(
                 .find(|e| e.cksum == *sum)
                 .context("no published version has the recorded checksum")?;
             let file = registry::download(entry, &project.cache_dir())?;
-            let dest = dir.join(format!("{}-{}", entry.name, entry.vers));
+            let dest = dir.join(format!(
+                "{}-{}",
+                registry::safe_component(&entry.name),
+                entry.vers
+            ));
             registry::extract(&file, entry, &dest)?;
             Ok(OldCopy {
                 version: entry.vers.to_string(),
@@ -124,7 +128,11 @@ fn fetch_one(
                 // A package of the tool's own clone.
                 None => git::origin_url(&checkout.root)?,
             };
-            let dest = dir.join(format!("{}-{}", item.package, &commit[..12]));
+            let dest = dir.join(format!(
+                "{}-{}",
+                registry::safe_component(&item.package),
+                &commit[..12]
+            ));
             let reference = git::GitRef {
                 rev: Some(commit.clone()),
                 ..Default::default()

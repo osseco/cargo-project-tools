@@ -77,3 +77,12 @@ fn rejects_bad_names() {
     assert!(validate_name("../etc").is_err());
     assert!(validate_name("cargo-nextest").is_ok());
 }
+
+#[test]
+fn a_package_name_becomes_one_path_component() {
+    assert_eq!(safe_component("serde_json"), "serde_json");
+    assert_eq!(safe_component("cargo-nextest"), "cargo-nextest");
+    assert_eq!(safe_component("../../etc"), ".._.._etc");
+    assert_eq!(safe_component("a/b\\c"), "a_b_c");
+    assert!(!safe_component("/abs").starts_with('/'));
+}
