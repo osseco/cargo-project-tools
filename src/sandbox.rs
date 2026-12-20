@@ -428,16 +428,8 @@ fn available() -> std::result::Result<Kind, String> {
         "linux" => {
             let bwrap = process::which("bwrap").ok_or("bwrap isn't on PATH")?;
             let mut probe = Command::new(&bwrap);
-            probe.args([
-                "--ro-bind",
-                "/",
-                "/",
-                "--dev",
-                "/dev",
-                "--unshare-net",
-                "--",
-                "true",
-            ]);
+            // The same base a build gets: a flag that doesn't work here must be found now.
+            probe.args(BWRAP_BASE).args(["--", "true"]);
             works(probe, "bwrap").map(|()| Kind::Bwrap(bwrap))
         }
         os => Err(format!("there's none for {os}")),
@@ -529,21 +521,28 @@ fn sbpl_string(path: &Path) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// The base of every bwrap run: the system read-only, a fresh `/dev` and `/proc`, no
+/// network, its own pid namespace, a new session (no terminal signals), and ending when we
+/// do.
+const BWRAP_BASE: &[&str] = &[
+    "--ro-bind",
+    "/",
+    "/",
+    "--dev",
+    "/dev",
+    "--proc",
+    "/proc",
+    "--unshare-net",
+    "--unshare-pid",
+    "--new-session",
+    "--die-with-parent",
+];
+
 /// bwrap's arguments: the whole system read-only, a fresh `/dev`, no network, the home
 /// directory replaced by an empty one with `readable` bound back read-only, and `writable`
 /// bound writable in place.
 fn bwrap_args(writable: &Writable, readable: &Readable) -> Vec<OsString> {
-    let mut args: Vec<OsString> = [
-        "--ro-bind",
-        "/",
-        "/",
-        "--dev",
-        "/dev",
-        "--unshare-net",
-        "--die-with-parent",
-    ]
-    .map(OsString::from)
-    .to_vec();
+    let mut args: Vec<OsString> = BWRAP_BASE.iter().map(OsString::from).collect();
     if let Some(home) = &readable.home {
         args.extend([OsString::from("--tmpfs"), home.into()]);
         // Cargo runs from there, and finds its config from there up.
