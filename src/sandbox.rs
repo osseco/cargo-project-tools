@@ -447,10 +447,11 @@ fn works(mut probe: Command, name: &str) -> std::result::Result<(), String> {
     }
 }
 
-/// A Seatbelt profile: everything allowed but the network, writes outside `writable` (and
-/// `/dev`, for `/dev/null` and the terminal), and reading the home directory beyond
-/// `readable`. Later rules win. Looking up files (metadata) stays allowed, so paths through
-/// the home directory still resolve.
+/// A Seatbelt profile: everything allowed but the network, Apple Events, writes outside
+/// `writable` (and `/dev`, for `/dev/null` and the terminal; raw disks and memory devices
+/// stay unwritable), and reading the home directory beyond `readable`. Later rules win.
+/// Looking up files (metadata) stays allowed, so paths through the home directory still
+/// resolve.
 fn seatbelt_profile(writable: &Writable, readable: &Readable) -> String {
     let mut reads = String::new();
     if let Some(home) = &readable.home {
@@ -510,7 +511,7 @@ fn seatbelt_profile(writable: &Writable, readable: &Readable) -> String {
             .map(|f| format!("(literal {})", sbpl_string(f))),
     );
     format!(
-        "(version 1)\n(allow default)\n(deny network*)\n{reads}(deny file-write*)\n(allow file-write*\n  {})\n",
+        "(version 1)\n(allow default)\n(deny network*)\n(deny appleevent-send)\n{reads}(deny file-write*)\n(allow file-write*\n  {})\n(deny file-write*\n  (regex #\"^/dev/(r?disk|kmem|mem)\"))\n",
         allow.join("\n  ")
     )
 }
