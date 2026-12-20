@@ -254,6 +254,9 @@ fn the_environment_keeps_what_compilers_read() {
         "ACTIONS_ID_TOKEN_REQUEST_URL",
         "SSH_AUTH_SOCK",
         "CARGO_HTTP_PASSWORD",
+        // A proxy URL can carry a password, and no prefix rule keeps it by accident.
+        "CARGO_HTTP_PROXY",
+        "HTTPS_PROXY",
     ] {
         assert!(!keeps_env(dropped), "{dropped}");
     }

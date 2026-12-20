@@ -156,7 +156,9 @@ fn readable_here(cwd: &Path, writable: &Writable) -> Readable {
 }
 
 /// Environment variables the build keeps: what cargo, rustup, rustc, C compilers, linkers
-/// and pkg-config read. Anything else, such as CI and registry tokens, is left out.
+/// and pkg-config read. Anything else, such as CI and registry tokens, is left out. Cargo's
+/// variables are listed one by one: a prefix match would also keep ones like
+/// `CARGO_HTTP_PROXY`, whose value can hold a password.
 fn keeps_env(name: &str) -> bool {
     const NAMES: &[&str] = &[
         "PATH",
@@ -182,11 +184,88 @@ fn keeps_env(name: &str) -> bool {
         "CXXFLAGS",
         "LDFLAGS",
         "CPPFLAGS",
+        // Cargo's and rustup's: where things are and how to build.
+        "CARGO",
+        "CARGO_HOME",
+        "CARGO_MANIFEST_DIR",
+        "CARGO_MANIFEST_PATH",
+        "CARGO_PKG_NAME",
+        "CARGO_PKG_VERSION",
+        "CARGO_PKG_VERSION_MAJOR",
+        "CARGO_PKG_VERSION_MINOR",
+        "CARGO_PKG_VERSION_PATCH",
+        "CARGO_PKG_VERSION_PRE",
+        "CARGO_PKG_AUTHORS",
+        "CARGO_PKG_DESCRIPTION",
+        "CARGO_PKG_HOMEPAGE",
+        "CARGO_PKG_REPOSITORY",
+        "CARGO_PKG_LICENSE",
+        "CARGO_PKG_LICENSE_FILE",
+        "CARGO_PKG_RUST_VERSION",
+        "CARGO_PKG_README",
+        "CARGO_CRATE_NAME",
+        "CARGO_BIN_NAME",
+        "CARGO_PRIMARY_PACKAGE",
+        "CARGO_TARGET_DIR",
+        "CARGO_TARGET_TMPDIR",
+        "CARGO_BUILD_RUSTC",
+        "CARGO_BUILD_RUSTC_WRAPPER",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+        "CARGO_BUILD_RUSTDOC",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_JOBS",
+        "CARGO_BUILD_INCREMENTAL",
+        "CARGO_BUILD_DEP_INFO_BASEDIR",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_ENCODED_RUSTDOCFLAGS",
+        "CARGO_RUSTC_CURRENT_DIR",
+        "CARGO_CFG_TARGET_ARCH",
+        "CARGO_CFG_TARGET_OS",
+        "CARGO_CFG_TARGET_FAMILY",
+        "CARGO_CFG_TARGET_ENV",
+        "CARGO_CFG_TARGET_VENDOR",
+        "CARGO_CFG_TARGET_ABI",
+        "CARGO_CFG_TARGET_ENDIAN",
+        "CARGO_CFG_TARGET_POINTER_WIDTH",
+        "CARGO_CFG_TARGET_FEATURE",
+        "CARGO_CFG_PANIC",
+        "CARGO_CFG_UNIX",
+        "CARGO_CFG_WINDOWS",
+        "CARGO_CFG_DEBUG_ASSERTIONS",
+        "CARGO_CFG_TEST",
+        "CARGO_CFG_PROC_MACRO",
+        "CARGO_CFG_FEATURE",
+        "CARGO_JOB_MESSAGE_PIPE",
+        "CARGO_TERM_COLOR",
+        "CARGO_TERM_PROGRESS_WHEN",
+        "CARGO_TERM_VERBOSE",
+        "CARGO_TERM_QUIET",
+        "CARGO_HTTP_CAINFO",
+        "CARGO_HTTP_CHECK_REVOKE",
+        "CARGO_HTTP_MULTIPLEXING",
+        "CARGO_HTTP_SSL_VERSION",
+        "CARGO_NET_OFFLINE",
+        "CARGO_NET_GIT_FETCH_WITH_CLI",
+        "CARGO_NET_RETRY",
+        "CARGO_NET_TLS_VERIFY_HINT",
+        "CARGO_CACHE_RUSTC_INFO",
+        "CARGO_INCREMENTAL",
+        "CARGO_PROFILE_DEV_DEBUG",
+        "CARGO_PROFILE_RELEASE_DEBUG",
+        "CARGO_MAKEFLAGS",
+        "CARGO_FEATURE_",
+        "RUSTUP_HOME",
+        "RUSTUP_TOOLCHAIN",
+        "RUSTC",
+        "RUSTDOC",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "RUSTC_LINKER",
+        "RUSTFLAGS",
+        "RUSTDOCFLAGS",
     ];
     const PREFIXES: &[&str] = &[
         "LC_",
-        "CARGO_",
-        "RUSTUP_",
         "RUST",
         "CC_",
         "CXX_",
@@ -197,11 +276,7 @@ fn keeps_env(name: &str) -> bool {
         "CLICOLOR",
         "NIX_",
     ];
-    let upper = name.to_ascii_uppercase();
-    let secret = ["TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"]
-        .iter()
-        .any(|s| upper.contains(s));
-    !secret && (NAMES.contains(&name) || PREFIXES.iter().any(|p| name.starts_with(p)))
+    NAMES.contains(&name) || PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
 /// A working sandbox.
