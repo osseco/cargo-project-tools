@@ -9,3 +9,6 @@ paths:
       # `concurrency.queue: max` (GitHub, May 2026) keeps every pending release run
       # instead of only the latest; this actionlint release doesn't know the key yet.
       - 'unexpected key "queue" for "concurrency" section'
+      # Workflow-level `cache-mode` (September 2026) is newer than this
+      # actionlint release.
+      - 'unexpected key "cache-mode" for "workflow" section'
