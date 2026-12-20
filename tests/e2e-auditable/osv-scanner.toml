@@ -1,0 +1,15 @@
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0486"
+reason = "Included for testing, it should be identified by application"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0659"
+reason = "Included for testing, it should be identified by application"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0650"
+reason = "Included for testing, it should be identified by application"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0649"
+reason = "Included for testing, it should be identified by application"
