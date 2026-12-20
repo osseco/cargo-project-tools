@@ -22,14 +22,17 @@ pub struct IndexEntry {
     pub yanked: bool,
 }
 
-/// Path of a crate's file in the sparse index.
+/// Path of a crate's file in the sparse index. Works on characters, so no name can panic it
+/// (crate names are ASCII, but this is public).
 pub fn index_path(name: &str) -> String {
     let n = name.to_ascii_lowercase();
-    match n.len() {
+    let c: Vec<char> = n.chars().collect();
+    match c.len() {
+        0 => String::new(),
         1 => format!("1/{n}"),
         2 => format!("2/{n}"),
-        3 => format!("3/{}/{n}", &n[..1]),
-        _ => format!("{}/{}/{n}", &n[..2], &n[2..4]),
+        3 => format!("3/{}/{n}", c[0]),
+        _ => format!("{}{}/{}{}/{n}", c[0], c[1], c[2], c[3]),
     }
 }
 

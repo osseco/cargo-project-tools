@@ -15,6 +15,10 @@ fn index_paths() {
     assert_eq!(index_path("ab"), "2/ab");
     assert_eq!(index_path("abc"), "3/a/abc");
     assert_eq!(index_path("Serde"), "se/rd/serde");
+    // A byte slice would panic inside a multi-byte character.
+    assert_eq!(index_path("é"), "1/é");
+    assert_eq!(index_path("aé€"), "3/a/aé€");
+    assert_eq!(index_path(""), "");
 }
 
 #[test]
