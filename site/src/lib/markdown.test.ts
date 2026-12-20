@@ -24,6 +24,15 @@ describe("renderMarkdown", () => {
     expect(renderMarkdown("# Title\n\nBody\n")).toBe("<p>Body</p>\n");
   });
 
+  it("drops raw html, inline and as a block", () => {
+    const html = renderMarkdown(
+      "hi <img src=x onerror=alert(1)>\n\n<script>alert(1)</script>\n",
+    );
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<script");
+    expect(html).toContain("hi");
+  });
+
   it("rewrites relative links only", () => {
     const html = renderMarkdown(
       "[a](./a.md) [b](https://x.test) [c](#c) [d](/d)\n",
