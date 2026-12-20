@@ -103,7 +103,10 @@ pub fn parse_max_age(s: &str) -> Result<Duration> {
     let n: u64 = num
         .parse()
         .with_context(|| format!("advisory-db-max-age `{s}`: not a number of hours or days"))?;
-    Ok(Duration::from_secs(n * secs))
+    let secs = n
+        .checked_mul(secs)
+        .with_context(|| format!("advisory-db-max-age `{s}`: too long"))?;
+    Ok(Duration::from_secs(secs))
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]

@@ -70,6 +70,8 @@ fn advisory_db_max_age() {
     for bad in ["", "d", "1w", "1.5d", "-1d", "1é"] {
         assert!(parse_max_age(bad).is_err(), "{bad}");
     }
+    // It would overflow a u64 of seconds (in debug, `n * secs` panics).
+    assert!(parse_max_age("18446744073709551615h").is_err());
     let config: Config = toml::from_str("[settings]\nadvisory-db-max-age = \"2d\"\n").unwrap();
     assert_eq!(
         config.settings.advisory_db_max_age().unwrap(),
