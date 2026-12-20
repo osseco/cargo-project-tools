@@ -180,9 +180,13 @@ pub fn download(entry: &IndexEntry, cache_dir: &Path) -> Result<PathBuf> {
             entry.cksum
         );
     }
-    let tmp = file.with_extension("crate.part");
-    fs::write(&tmp, &bytes)?;
-    fs::rename(&tmp, &file)?;
+    // A temporary file of this process's own: runs in parallel (or several processes)
+    // download the same crate into the same cache, and must not share a partial file.
+    let tmp = tempfile::NamedTempFile::new_in(cache_dir)?;
+    fs::write(tmp.path(), &bytes)?;
+    tmp.persist(&file)
+        .map_err(|e| e.error)
+        .with_context(|| format!("writing {}", file.display()))?;
     Ok(file)
 }
 
