@@ -45,6 +45,20 @@ fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// `name` as one path component, for directories named after packages: a lock or index can
+/// name anything, but nothing outside the intended directory.
+pub fn safe_component(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
 pub fn fetch_index(name: &str) -> Result<Vec<IndexEntry>> {
     validate_name(name)?;
     let body = net::get_bytes(&format!("{INDEX}/{}", index_path(name)))
@@ -54,7 +68,11 @@ pub fn fetch_index(name: &str) -> Result<Vec<IndexEntry>> {
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         // Skip entries this parser doesn't understand rather than failing the lookup.
         if let Ok(entry) = serde_json::from_str::<IndexEntry>(line) {
-            entries.push(entry);
+            // The name becomes file and directory names, so only the requested one may
+            // come back: the request is checked, the response isn't trusted.
+            if entry.name.eq_ignore_ascii_case(name) {
+                entries.push(entry);
+            }
         }
     }
     Ok(entries)
