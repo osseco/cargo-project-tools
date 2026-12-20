@@ -84,6 +84,7 @@ fn ensure_with(
     // Runs in parallel (or CI jobs sharing a cache) take turns: the first fetches, and the
     // others then find the copy fresh.
     let _lock = lock(path)?;
+    restore_old(path)?;
     let state = read_state(path);
     let mut fetched = None;
     match decide(state.as_ref(), policy, max_age, now)? {
@@ -112,6 +113,17 @@ fn ensure_with(
         None => rustsec::Database::open(path)
             .with_context(|| format!("opening advisory database {}", path.display())),
     }
+}
+
+/// Put back the copy a swap moved aside, when the database itself is missing: a run killed
+/// between the swap's two renames leaves only `<path>.old`.
+fn restore_old(path: &Path) -> Result<()> {
+    let old = path.with_extension("old");
+    if !path.exists() && old.is_dir() {
+        fs::rename(&old, path)
+            .with_context(|| format!("restoring advisory database {}", path.display()))?;
+    }
+    Ok(())
 }
 
 /// An exclusive lock on `<path>.lock`, held until it's dropped. Where it can't be created (a
