@@ -448,7 +448,7 @@ fn inspect(project: &Project, config: &Config, args: InspectArgs) -> Result<()> 
 
 fn remove(project: &Project, config: &Config, name: &str) -> Result<()> {
     config.tool(name)?;
-    let bins = install::installed_bins(project, name);
+    let bins = install::installed_bins(project, name)?;
     if bins.is_empty() {
         eprintln!("note: no installed binaries for {name} were removed");
     }

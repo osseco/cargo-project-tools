@@ -438,9 +438,16 @@ fn read_stamp(path: &Path) -> Option<Stamp> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
-/// The binaries `install` last put in `bin` for `name`, from its stamp.
-pub fn installed_bins(project: &Project, name: &str) -> Vec<String> {
-    read_stamp(&project.stamp_path(name)).map_or_else(Vec::new, |s| s.bins)
+/// The binaries `install` last put in `bin` for `name`, from its stamp. The stamp may come
+/// from a cache, so its names are checked like a checksum file's.
+pub fn installed_bins(project: &Project, name: &str) -> Result<Vec<String>> {
+    let Some(stamp) = read_stamp(&project.stamp_path(name)) else {
+        return Ok(Vec::new());
+    };
+    for bin in &stamp.bins {
+        checksum::check_name(bin)?;
+    }
+    Ok(stamp.bins)
 }
 
 /// The file names the build of `name` may put in `bin`: the `bins` the tool names, or else

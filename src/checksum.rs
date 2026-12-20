@@ -100,7 +100,7 @@ pub fn check(project: &Project, tool: &str) -> Result<Vec<Mismatch>> {
 }
 
 /// The checksum file may come from a cache, so its names must stay inside `bin/`.
-fn check_name(bin: &str) -> Result<()> {
+pub(crate) fn check_name(bin: &str) -> Result<()> {
     if bin.is_empty() || bin.contains(['/', '\\']) || bin == "." || bin == ".." {
         bail!("invalid binary name `{bin}`");
     }
