@@ -1,5 +1,11 @@
 # cargo-project-tools
 
+[![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=osseco_cargo-project-tools&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=osseco_cargo-project-tools)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/osseco/cargo-project-tools/badge)](https://scorecard.dev/viewer/?uri=github.com/osseco/cargo-project-tools)
+[![Release](https://github.com/osseco/cargo-project-tools/actions/workflows/release.yml/badge.svg)](https://github.com/osseco/cargo-project-tools/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/osseco/cargo-project-tools)](https://github.com/osseco/cargo-project-tools/releases/latest)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+
 Install your project's cargo tools from **your own Cargo.lock files**.
 
 `cargo install --locked` builds a tool with the Cargo.lock its maintainer published. When a dependency gets a security fix, you wait for a new release. `cargo project-tools` keeps a Cargo.lock per tool in your repository, so you can audit it, bump vulnerable dependencies yourself, and install the tools into the project.
